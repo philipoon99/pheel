@@ -7,7 +7,7 @@ synthesised here. Needs Python 3.9+ and numpy. ffmpeg is optional (for MP3).
   python between_music.py --from "overwhelmed" --to "at peace"
   python between_music.py --from "tired" --to "hopeful" --blind
 
-Writes two pieces with the same melody, instruments, length and loudness:
+Writes two pieces with the same key, melodies, instruments, length and loudness:
   journey   moves from the first feeling to the second
   matching  stays at the second feeling throughout
 --blind names them blue/green at random and puts the answer in a key file.
@@ -143,90 +143,348 @@ def blend(a, b, position):
 
 
 # ---------- 2. Composition ----------
-# Everything uses the white notes (A minor / C major), so harmony can brighten
-# without a key change. Each chord: bass note, then upper notes (MIDI).
-TENSE = [(45, 57, 60, 64, 71), (41, 53, 59, 62, 69),
-         (38, 57, 59, 62, 65), (40, 53, 59, 64, 69)]
-MIXED = [(45, 57, 60, 64, 67), (41, 57, 60, 64, 65),
-         (36, 55, 60, 64, 67), (43, 55, 59, 62, 67)]
-WARM = [(36, 55, 62, 64, 67), (41, 57, 60, 64, 67),
-        (45, 55, 60, 64, 67), (43, 55, 60, 62, 69)]
-# Eight-bar melody: (beat, MIDI note, length in beats) for each bar.
-MELODY = [
-    [(0, 76, 2), (2, 74, 1), (3, 72, 1)], [(0, 69, 3)],
-    [(0, 72, 1.5), (1.5, 74, 0.5), (2, 76, 2)], [(0, 74, 3)],
-    [(0, 76, 1.5), (1.5, 79, 0.5), (2, 81, 2)], [(0, 79, 2), (2, 76, 2)],
-    [(0, 74, 1), (1, 72, 1), (2, 69, 2)], [(0, 72, 3)],
+# Harmony and melody are written in steps of the C major scale (step 0 = C4;
+# the same notes give A minor) and then moved to the song's key. Each song's
+# plan (key, progressions, melodies, accompaniment shapes) comes from its seed
+# alone, so a journey and its matching song share it: the mood path only
+# decides which parts of the plan sound, and when.
+SCALE = [0, 2, 4, 5, 7, 9, 11]
+NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+
+
+def clamp(x, lo=0.0, hi=1.0):
+    return min(hi, max(lo, x))
+
+
+def step_midi(step, key):
+    return 60 + key + 12 * (step // 7) + SCALE[step % 7]
+
+
+# A chord is (root step, colour): "" triad, "7" seventh, "9" added ninth,
+# "s2"/"s4" suspended. Lengths differ, so the harmony doesn't always loop in 4s.
+TENSE = [
+    [(5, "9"), (3, "7"), (6, ""), (2, "")],                      # Am9 Fmaj7 Bdim Em
+    [(5, ""), (1, "7"), (2, "s4"), (5, "9")],                    # Am Dm7 Esus4 Am9
+    [(5, "9"), (5, "s2"), (3, "7"), (3, ""), (1, "7"), (2, "")],  # six bars
+    [(5, ""), (4, ""), (3, "7"), (2, "s4"), (2, "")],            # five bars
+    [(1, "7"), (2, ""), (5, "9")],                               # three bars
 ]
-# The order in which the 16 slots of a bar fill up as energy rises.
+MIXED = [
+    [(5, ""), (3, ""), (0, ""), (4, "")],                        # Am F C G
+    [(3, "7"), (4, ""), (5, ""), (2, "")],                       # Fmaj7 G Am Em
+    [(1, "7"), (3, ""), (0, ""), (4, ""), (5, ""), (4, "s4")],
+    [(5, "7"), (1, "7"), (4, ""), (0, "9")],                     # Am7 Dm7 G Cadd9
+    [(3, "9"), (0, ""), (4, "s4"), (4, ""), (5, "")],
+]
+WARM = [
+    [(0, "9"), (4, ""), (5, ""), (3, "7")],                      # I V vi IV
+    [(0, ""), (3, "7"), (0, "9"), (4, "s4")],                    # I IV I Vsus
+    [(0, "9"), (5, "7"), (1, "7"), (4, "")],                     # I vi ii V
+    [(0, ""), (2, ""), (3, "7"), (0, ""), (1, "7"), (4, "")],
+    [(3, "9"), (4, ""), (0, "")],                                # IV V I
+]
+BANKS = {"tense": TENSE, "mixed": MIXED, "warm": WARM}
+
+# Melody rhythms, as (beat, length in beats) within a 4/4 bar.
+BUSY = [
+    [(0, 2), (2, 1), (3, 1)],
+    [(0, 1.5), (1.5, 0.5), (2, 2)],
+    [(0, 1), (1, 1), (2, 2)],
+    [(0.5, 1.5), (2, 1), (3, 1)],
+    [(0, 1), (1, 0.5), (1.5, 0.5), (2, 1), (3, 1)],
+    [(0, 1.5), (1.5, 0.5), (2, 1), (3, 1)],
+]
+LONG = [[(0, 3)], [(0, 2), (2, 2)], [(0, 4)], [(0, 1), (1, 3)]]
+VARIANTS = ["passing", "lift", "pickup"]
+
+# Accompaniment shapes: indexes into the four upper chord notes (-1 = bass
+# an octave up). Comping lists the beats of the chord stabs.
 SLOT_RANK = [0, 12, 6, 13, 2, 10, 4, 14, 1, 11, 7, 15, 3, 9, 5, 8]
-ARPEGGIO = [0, 2, 1, 3, 2, 1, 3, 2, 0, 3, 1, 2, 3, 1, 2, 3]
+ARP_SHAPES = [
+    [0, 2, 1, 3, 2, 1, 3, 2, 0, 3, 1, 2, 3, 1, 2, 3],
+    [0, 1, 2, 3, 2, 1, 2, 3, 0, 1, 2, 3, 2, 3, 1, 2],
+    [0, 2, 1, 2, 0, 2, 1, 2, 0, 3, 1, 3, 0, 2, 1, 2],
+    [0, 3, 2, 3, 1, 3, 2, 3, 0, 3, 2, 3, 1, 3, 2, 3],
+]
+BROKEN = [[-1, 0, 1, 2, 3, 2, 1, 0], [-1, 1, 2, 1, 3, 1, 2, 1],
+          [-1, 2, 0, 3, -1, 2, 1, 3]]
+COMPING = [[0, 1.5, 2.5, 3.5], [0.5, 1.5, 2, 3.5], [0, 0.75, 2, 2.75, 3.5]]
+
+
+def chord_steps(root, colour):
+    third = {"s2": 1, "s4": 3}.get(colour, 2)
+    steps = [root, root + third, root + 4]
+    if colour == "7":
+        steps.append(root + 6)
+    if colour == "9":
+        steps.append(root + 8)
+    return steps
+
+
+def chord_name(root, colour, key):
+    rel = [(step_midi(s, 0) - step_midi(root, 0)) % 12
+           for s in chord_steps(root, colour)]
+    name = NOTE_NAMES[(SCALE[root % 7] + key) % 12]
+    if colour in ("s2", "s4"):
+        return name + ("sus2" if colour == "s2" else "sus4")
+    quality = "dim" if 6 in rel else "m" if 3 in rel else ""
+    if colour == "7":
+        return name + quality + ("maj7" if 11 in rel else "7")
+    return name + quality + ("add9" if colour == "9" else "")
+
+
+def bass_note(root, key):
+    return 36 + (SCALE[root % 7] + key) % 12
+
+
+def voice(steps, key, anchor, count=4):
+    """Close voicing whose lowest note sits nearest the anchor, so chords move
+    smoothly from one to the next."""
+    pcs = {(SCALE[s % 7] + key) % 12 for s in steps}
+    pool = [m for m in range(50, 86) if m % 12 in pcs]
+    i = min(range(len(pool)), key=lambda j: abs(pool[j] - anchor))
+    i = min(i, len(pool) - count)
+    return pool[i:i + count]
+
+
+def snap(step, chord):
+    """Move a strong-beat melody note to the nearest tone of the chord."""
+    tones = {s % 7 for s in chord}
+    for d in (0, -1, 1, -2, 2):
+        if (step + d) % 7 in tones:
+            return step + d
+    return step
+
+
+def make_phrase(plan, low, high):
+    """Eight bars: a motif, the motif moved (sequence), a climb to a climax,
+    then a falling answer that comes home."""
+    def bar(rhythm, start, moves):
+        notes, s = [], start
+        for (beat, length), move in zip(rhythm, moves):
+            s = min(high, max(low, s + move))
+            notes.append((beat, s, length))
+        return notes
+
+    def moves(n, first=0, falling=False):
+        pool = [-1, -1, -2, 1, -1] if falling else [-2, -1, -1, 1, 1, 2, 3, -3]
+        return [first] + [plan.choice(pool) for _ in range(n - 1)]
+
+    ra, rb, rc, rd = (plan.choice(BUSY), plan.choice(LONG),
+                      plan.choice(BUSY), plan.choice(BUSY))
+    ma, s0 = moves(len(ra)), plan.randint(low + 2, low + 4)
+    b1 = bar(ra, s0, ma)
+    b2 = bar(rb, b1[-1][1], moves(len(rb), plan.choice([-2, -1, 1, 2])))
+    b3 = bar(ra, s0 + plan.choice([-1, 1, 2]), ma)
+    r4 = plan.choice(LONG)
+    b4 = bar(r4, b3[-1][1], moves(len(r4), plan.choice([-2, -1, 1])))
+    b5 = bar(ra, s0 + plan.choice([2, 3, 4]), ma)
+    b6 = bar(rc, b5[-1][1], moves(len(rc), -1, falling=True))
+    b7 = bar(rd, b6[-1][1], moves(len(rd), -1, falling=True))
+    last = b7[-1][1]
+    home = min((s for s in range(low, high + 1) if s % 7 in (0, 2)),
+               key=lambda s: abs(s - last))
+    return [b1, b2, b3, b4, b5, b6, b7, [(0, home, 3)]]
+
+
+def vary(phrase, kind, high):
+    """A variation for a repeat of the main melody."""
+    out = [list(b) for b in phrase]
+    if kind == "passing":  # fill leaps of a third with a passing note
+        for n, b in enumerate(out[:7]):
+            new = []
+            for i, (beat, s, length) in enumerate(b):
+                nxt = b[i + 1][1] if i + 1 < len(b) else None
+                if nxt is not None and abs(nxt - s) == 2 and length >= 1:
+                    new += [(beat, s, length - 0.5),
+                            (beat + length - 0.5, (s + nxt) // 2, 0.5)]
+                else:
+                    new.append((beat, s, length))
+            out[n] = new
+    elif kind == "lift":  # the climax reaches higher
+        for n in (4, 5):
+            out[n] = [(beat, min(high + 2, s + 2), length)
+                      for beat, s, length in out[n]]
+    elif kind == "pickup":  # lead into the next bar after long notes
+        for n in (1, 3, 5):
+            beat, s, length = out[n][-1]
+            target = out[n + 1][0][1]
+            if beat + length <= 3:
+                out[n].append((3, target + (1 if s > target else -1), 1))
+    return out
+
+
+def plan_song(seed):
+    """Everything about the song that doesn't depend on the mood."""
+    plan = random.Random(f"pheel-plan-{seed}")
+    key = plan.randrange(-4, 6)
+    melody = make_phrase(plan, 4, 12)
+    return {
+        "key": key,
+        "key_name": f"{NOTE_NAMES[key % 12]} major / {NOTE_NAMES[(key + 9) % 12]} minor",
+        # [main, development, alternate] progression for each harmony bank;
+        # repeats of the main melody alternate between main and alternate.
+        "progressions": {b: plan.sample(range(len(p)), 3) for b, p in BANKS.items()},
+        "melody": {v: vary(melody, v, 12) for v in ["plain", *VARIANTS]},
+        "variations": ["plain", *plan.sample(VARIANTS, len(VARIANTS))],
+        "melody_b": make_phrase(plan, 2, 9),  # lower, for the development
+        "arp": plan.sample(ARP_SHAPES, 2),
+        "broken": plan.sample(BROKEN, 2),
+        "comping": plan.choice(COMPING),
+    }
 
 
 def compose(start, end, seconds, seed, listener=Listener()):
-    rng = random.Random(seed)
-    L = listener
+    """Form: intro (4 bars, no melody) -> main melody, varied on each repeat
+    -> from 40% of the piece a development (4 bars' rest, a second melody on
+    piano and strings, other progressions and shapes) -> the main melody
+    returns with high strings -> a half cadence and a final chord."""
+    rng = random.Random(seed)  # performance only: timing and touch
+    P, L = plan_song(seed), listener
+    key = P["key"]
     notes, sections = [], []  # note: (instrument, time, midi, length, vol, pan)
-    t, bar, ring, resting = 0.0, 0, 9.0, False
+    t, bar, ring, anchor = 0.0, 0, 9.0, 55
+    kind, phrase_start, phrase_end = "intro", 0, 4
+    a_count, dev_done, variation = 0, False, "plain"
+    section = "main"
     while True:
-        m = blend(start, end, t / (seconds - ring))
+        limit = seconds - ring
+        m = blend(start, end, t / limit)
         beat = 60 / max(45, 58 + 56 * m.energy + L.tempo)
-        if t + 4 * beat > seconds - ring:
+        if t + 4 * beat > limit:
             break
-        bank = TENSE if m.valence < 0.36 else MIXED if m.valence < 0.68 else WARM
-        bass, *upper = bank[bar % 4]
+        last = t + 8 * beat > limit
+        penult = not last and t + 12 * beat > limit
+        e = m.energy
+
+        # Form: which phrase plays now.
+        if bar >= phrase_end:
+            if dev_done or t / seconds < 0.40:
+                kind, length = "A", 8
+                variation = P["variations"][a_count % len(P["variations"])]
+                a_count += 1
+            elif kind != "rest":
+                kind, length = "rest", 4
+            else:
+                kind, length, dev_done = "B", 8, True
+            phrase_start, phrase_end = bar, bar + length
+            section = "dev" if kind in ("rest", "B") else "return" if dev_done else "main"
+        dev = int(section == "dev")
+        which = 1 if dev else 2 if kind == "A" and a_count % 2 == 0 else 0
+
+        # Harmony: the mood picks the bank, the plan the progression.
+        bank = "tense" if m.valence < 0.36 else "mixed" if m.valence < 0.68 else "warm"
+        prog = BANKS[bank][P["progressions"][bank][which]]
+        root, colour = prog[(bar - phrase_start) % len(prog)]  # restarts each phrase
+        if last:  # half cadence; the final chord resolves it
+            root, colour = (4, "") if end.valence >= 0.5 else (2, "")
+        chord = chord_steps(root, colour)
+        bass = bass_note(root, key)
+        upper = voice(chord, key, anchor)
+        anchor = min(62, max(53, upper[0]))
         sections.append({"time": round(t, 1), "bpm": round(60 / beat),
-                         "harmony": "tense" if bank is TENSE else
-                         "mixed" if bank is MIXED else "warm",
-                         "energy": round(m.energy, 2),
+                         "section": kind, "chord": chord_name(root, colour, key),
+                         "harmony": bank, "energy": round(e, 2),
                          "strings": round(m.warmth, 2)})
         human = lambda amount=0.008: rng.uniform(0, amount)
 
         notes.append(("piano", t + human(), bass, 4 * beat, 0.50, -0.15))
-        if m.energy > 0.7:  # insistent low pulse
+        if e > 0.7:  # insistent low pulse
             for b in (1, 2, 3):
                 notes.append(("piano", t + b * beat + human(), bass, beat,
-                              0.30 * m.energy, -0.15))
-        if L.rhythm > 0.2:  # light off-beat percussion and a syncopated bass
-            for step in range(8):  # push, quieter in calm passages
+                              0.30 * e, -0.15))
+        if L.rhythm > 0.2 and bar >= 2 and not last:
+            for step in range(8):  # light off-beat percussion
                 off = step % 2
                 notes.append(("hat", t + step * beat / 2 + human(0.004), 0, 0.1,
-                              L.rhythm * (0.05 + 0.07 * m.energy) * (1 if off else 0.6),
+                              L.rhythm * (0.05 + 0.07 * e) * (1 if off else 0.6),
                               0.3 if off else -0.3))
             notes.append(("piano", t + 1.5 * beat + human(), bass, beat,
                           0.22 * L.rhythm, -0.15))
-        slots = 3 + 13 * m.energy
-        for slot in range(16):
-            level = min(1.0, slots - SLOT_RANK[slot])  # new notes fade in
-            if level <= 0.05:
-                continue
-            accent = 1.0 if slot % 4 == 0 else 0.75
-            notes.append(("piano", t + slot * beat / 4 + human(),
-                          upper[ARPEGGIO[slot]], beat * (2.5 - 1.7 * m.energy),
-                          (0.24 + 0.12 * m.energy) * accent * level * L.touch
-                          * rng.uniform(0.85, 1.1),
-                          0.25 * (ARPEGGIO[slot] - 1.5) / 1.5))
-        if bar % 8 == 0:  # the melody rests once, mid-piece, never at the end
-            resting = 0.42 <= t / seconds < 0.52
-        if bar >= 4 and not resting:
-            for b, midi, length in MELODY[bar % 8]:
-                start_at = t + b * beat + human(0.015)
-                notes.append(("piano", start_at, midi, length * beat * 1.2,
-                              0.55 * rng.uniform(0.92, 1.05), 0.1))
-                if L.sparkle > 0.4:  # brighter: a soft octave-up sparkle
-                    notes.append(("piano", start_at, midi + 12,
-                                  length * beat * 0.6, 0.18 * L.sparkle, 0.35))
+
+        # Accompaniment: patterns cross-fade as energy rises, from sustained
+        # chords through broken chords to arpeggios, plus comping if rhythmic.
+        touch = L.touch * (0.65 if last else 1.0)
+        w_pad = clamp((0.4 - e) / 0.3)
+        w_broken = clamp(1 - abs(e - 0.45) / 0.3)
+        w_arp = clamp((e - 0.35) / 0.3)
+        w_comp = L.rhythm * clamp((e - 0.45) / 0.3)
+        if w_pad > 0.05:
+            for i, midi in enumerate(upper):  # rolled chord and a small answer
+                notes.append(("piano", t + 0.03 * i + human(), midi, 4 * beat,
+                              0.20 * w_pad * touch * rng.uniform(0.9, 1.05),
+                              0.25 * (i - 1.5) / 1.5))
+            notes.append(("piano", t + 2.5 * beat + human(), upper[2], 1.5 * beat,
+                          0.14 * w_pad * touch, 0.1))
+            notes.append(("piano", t + 3 * beat + human(), upper[1], beat,
+                          0.12 * w_pad * touch, -0.1))
+        if w_broken > 0.05:
+            for k, idx in enumerate(P["broken"][dev]):
+                midi = bass + 12 if idx < 0 else upper[idx]
+                notes.append(("piano", t + k * beat / 2 + human(), midi, 1.2 * beat,
+                              (0.18 + 0.05 * e) * w_broken * touch
+                              * (1.0 if k % 2 == 0 else 0.8) * rng.uniform(0.85, 1.1),
+                              0.2 * (idx - 1.5) / 1.5))
+        if w_arp > 0.05:
+            shape, slots = P["arp"][dev], 3 + 13 * e
+            for slot in range(16):
+                level = min(1.0, slots - SLOT_RANK[slot])  # new notes fade in
+                if level <= 0.05:
+                    continue
+                accent = 1.0 if slot % 4 == 0 else 0.75
+                notes.append(("piano", t + slot * beat / 4 + human(),
+                              upper[shape[slot]], beat * (2.5 - 1.7 * e),
+                              (0.24 + 0.12 * e) * accent * level * w_arp * touch
+                              * rng.uniform(0.85, 1.1),
+                              0.25 * (shape[slot] - 1.5) / 1.5))
+        if w_comp > 0.05:
+            for pos in P["comping"]:
+                for i, midi in enumerate(upper[1:]):
+                    notes.append(("piano", t + pos * beat + human(0.004), midi,
+                                  0.45 * beat, 0.13 * w_comp * touch
+                                  * (1.15 if pos % 1 else 1.0), 0.2 * (i - 1)))
+
+        # Melody. The end always closes with the main melody's answer phrase.
+        line = None
+        if (last or penult) and kind != "intro":
+            v = variation if kind == "A" else "plain"
+            line = P["melody"][v][7 if last else 6]
+        elif kind == "A":
+            line = P["melody"][variation][bar - phrase_start]
+        elif kind == "B":
+            line = P["melody_b"][bar - phrase_start]
+        for b, step, length in line or []:
+            if b in (0, 2) and length >= 1:
+                step = snap(step, chord)
+            midi = step_midi(step, key)
+            start_at = t + b * beat + human(0.015)
+            notes.append(("piano", start_at, midi, length * beat * 1.2,
+                          0.55 * rng.uniform(0.92, 1.05), 0.1))
+            if L.sparkle > 0.4:  # brighter: a soft octave-up sparkle
+                notes.append(("piano", start_at, midi + 12,
+                              length * beat * 0.6, 0.18 * L.sparkle, 0.35))
+            if kind == "B" and not (last or penult) and length >= 1:
+                notes.append(("strings", start_at, midi - 12, length * beat + 0.6,
+                              0.05 + 0.08 * m.warmth, -0.1))
+
+        # Strings: fade in over the intro; high strings join for the return.
+        fade_in = min(1.0, (bar + 1) / 4)
         for i, midi in enumerate(upper):
             notes.append(("strings", t, midi, 4 * beat + 0.9,
-                          0.02 + 0.13 * min(1.0, m.warmth + L.strings),
+                          (0.02 + 0.13 * min(1.0, m.warmth + L.strings)) * fade_in,
                           -0.5 + i / 3))
         if m.warmth > 0.4:
             notes.append(("strings", t, bass + 12, 4 * beat + 0.9,
-                          0.13 * m.warmth, 0.0))
+                          0.13 * m.warmth * fade_in, 0.0))
+        if section == "return":
+            for i, midi in enumerate(upper[2:]):
+                notes.append(("strings", t, midi + 12, 4 * beat + 0.9,
+                              0.03 + 0.05 * m.warmth, -0.4 + 0.8 * i))
         t += 4 * beat
         bar += 1
 
-    final = (36, 55, 60, 64, 67, 74) if end.valence >= 0.5 else (45, 57, 60, 64, 69)
+    root, colour = (0, "9") if end.valence >= 0.5 else (5, "")
+    final = (bass_note(root, key), *voice(chord_steps(root, colour), key, 55, 5))
     for i, midi in enumerate(final):
         notes.append(("piano", t + 0.09 * i, midi, 8, 0.42, -0.2 + 0.08 * i))
         notes.append(("strings", t, midi, 6, 0.03 + 0.10 * end.warmth,
@@ -371,6 +629,7 @@ def main():
     if a.blind:
         names = random.sample(["blue", "green"], 2)
     info = {"from": heard_start, "to": heard_end, "seed": a.seed,
+            "key": plan_song(a.seed)["key_name"],
             "journey_file": names[0], "matching_file": names[1],
             "age": a.age, "occupation": a.occupation, "sound": a.sound,
             "listener": asdict(listener)}
