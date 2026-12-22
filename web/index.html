@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PHEEL (beta)</title>
+<link rel="icon" type="image/png" href="/icon-64.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+  :root { --hero:url(/hero-dusk.svg); --bg:#0f1117; --panel:#181b23; --line:#2a2e38; --text:#e8e6e3; --muted:#9a9ca3; --accent:#f2b45e; --a:#4a4f8c; --b:#f2b45e; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; color:var(--text); font:16px/1.5 system-ui, sans-serif;
+    background-color:var(--bg);
+    /* --hero is set from the visitor's local time (see setScene). */
+    background-image:linear-gradient(90deg, rgba(15,17,23,.96) 0%, rgba(15,17,23,.82) 34%, rgba(15,17,23,.15) 62%, rgba(15,17,23,0) 100%), var(--hero);
+    background-size:cover; background-position:center right; background-attachment:fixed; }
+  main { max-width:620px; margin:0 auto; padding:40px 20px 60px; }
+  @media (min-width: 1000px) {
+    main { margin-left:clamp(24px, 7vw, 140px); padding-top:64px; }
+    main header { text-align:left; }
+    .logo { margin-left:0 !important; }
+    main h1 { text-indent:0; }
+  }
+  @media (max-width: 999px) {
+    body { background-image:linear-gradient(rgba(15,17,23,.88), rgba(15,17,23,.88)), var(--hero); }
+  }
+  header { text-align:center; margin-bottom:32px; }
+  h1 { margin:0; letter-spacing:.35em; text-indent:.35em; /* balances the spacing after the last letter */ font-weight:600; font-size:28px; }
+  .logo { display:block; margin:0 auto 14px; border-radius:20px; box-shadow:0 8px 30px rgba(0,0,0,.5); }
+  header p { margin:6px 0 0; color:var(--muted); }
+  [hidden] { display:none !important; }
+  fieldset { border:1px solid var(--line); border-radius:12px; padding:16px 18px 6px; margin:0 0 16px; background:rgba(24,27,35,.72); backdrop-filter:blur(10px); }
+  legend { padding:0 6px; color:var(--muted); font-size:14px; }
+  label { display:block; margin-bottom:14px; font-size:14px; color:var(--muted); }
+  select { display:block; width:100%; margin-top:6px; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:#0c0e13; color:var(--text); font-size:16px; }
+  .row { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:0 14px; }
+  button { font:inherit; cursor:pointer; border-radius:999px; border:1px solid var(--line); background:#232733; color:var(--text); padding:10px 20px; }
+  button:hover { border-color:#4a5060; }
+  button.primary { width:100%; background:var(--accent); color:#1b1408; border:none; font-weight:600; padding:14px; }
+  .note { color:var(--muted); font-size:13px; }
+  .error { color:#ff9b8a; min-height:1.5em; }
+
+  /* Loading: a spinning record whose face moves from the first feeling to the second */
+  #loading-view { text-align:center; }
+  #orb { width:280px; height:280px; }
+  .track { position:relative; height:4px; width:260px; margin:8px auto 10px; border-radius:2px; background:linear-gradient(90deg, var(--a), var(--b)); }
+  .track i { position:absolute; top:-5px; left:0; width:14px; height:14px; margin-left:-7px; border-radius:50%; background:var(--text); }
+  .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
+  /* Disc and recorder */
+  .stage { position:relative; height:400px; overflow:hidden; }
+  .face { border-radius:50%; background:
+      radial-gradient(circle, var(--bg) 0 8%, #c9ccd3 8.5% 15%, rgba(255,255,255,.2) 15.5% 16.5%, transparent 17%),
+      conic-gradient(from 30deg, var(--a), #e9edf5, var(--b), #f7f2ff, var(--a));
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.4); }
+  .disc { position:absolute; left:50%; top:10px; width:200px; height:200px; margin-left:-100px; z-index:1;
+    opacity:0; transform:translateY(-40px); box-shadow:0 10px 30px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.4);
+    transition: transform 1.8s cubic-bezier(.55,0,.25,1), opacity .4s; }
+  .disc.in { opacity:1; transform:translateY(0); transition: transform .7s ease-out, opacity .7s; }
+  .disc.inserted { opacity:1; transform:translateY(215px) rotate(220deg); }
+  .disc span { position:absolute; top:22%; width:100%; text-align:center; font-size:12px; font-weight:600; letter-spacing:.12em; color:#222; text-transform:uppercase; }
+  .recorder { position:absolute; top:190px; left:50%; transform:translateX(-50%); width:min(520px, 100%); height:210px; z-index:2;
+    border-radius:14px; background:linear-gradient(#2b2f3a, #1a1d25); box-shadow:inset 0 1px 0 rgba(255,255,255,.08), 0 20px 40px rgba(0,0,0,.45);
+    padding:34px 24px 20px; display:grid; grid-template-columns:120px 1fr; gap:22px; align-items:center; }
+  .slot { position:absolute; top:-3px; left:50%; width:236px; height:7px; margin-left:-118px; border-radius:4px; background:#04050a; box-shadow:0 2px 4px #000; }
+  .window { width:120px; height:120px; border-radius:50%; background:#090a0e; box-shadow:inset 0 0 0 3px #343846; display:grid; place-items:center; }
+  .mini { width:100px; height:100px; opacity:0; transition:opacity .8s; }
+  .loaded .mini { opacity:1; }
+  .playing .mini { animation:spin 1.8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .lcd { background:#0b1a14; color:#7dffb2; font:14px/1.4 ui-monospace, monospace; padding:10px 14px; border-radius:6px; opacity:.2; transition:opacity .8s; text-transform:uppercase; }
+  .loaded .lcd { opacity:1; }
+  .controls { display:flex; gap:10px; margin-top:14px; }
+  .controls button { width:48px; height:48px; padding:0; }
+  .controls button:disabled { opacity:.35; cursor:default; }
+
+  /* Slicer */
+  .slicer { margin-top:26px; background:rgba(24,27,35,.72); backdrop-filter:blur(10px); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  .slicer h2 { margin:0 0 4px; font-size:16px; }
+  #wave { display:block; width:100%; height:110px; margin:12px 0; cursor:crosshair; touch-action:none; }
+  .actions { display:flex; flex-wrap:wrap; gap:10px; }
+  .actions a { color:var(--muted); font-size:14px; align-self:center; }
+  #again { margin-top:24px; }
+
+  @media (prefers-reduced-motion: reduce) { .disc, .disc.in { transition-duration:.01s; } .playing .mini { animation:none; } }
+</style>
+</head>
+<body>
+<main>
+  <header><img class="logo" src="/icon-192.png" alt="" width="84" height="84"><h1>PHEEL</h1><p>Hear the way from here to there.</p></header>
+
+  <section id="form-view">
+    <form id="form">
+      <fieldset>
+        <legend>About you</legend>
+        <div class="row">
+          <label>Gender <select name="gender" required></select></label>
+          <label>Age <select name="age" required></select></label>
+        </div>
+        <label>Occupation <select name="occupation" required></select></label>
+      </fieldset>
+      <fieldset>
+        <legend>Your feelings</legend>
+        <div class="row">
+          <label>Right now I feel <select name="from" required></select></label>
+          <label>I'd like to feel <select name="to" required></select></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Your music</legend>
+        <label>How would you like your music to sound? <select name="sound" required></select></label>
+      </fieldset>
+      <p class="error" id="error" role="alert"></p>
+      <button class="primary" type="submit">Make my song</button>
+      <p class="note">Beta test. Your answers are saved without your name, only to improve this test.</p>
+    </form>
+  </section>
+
+  <section id="loading-view" hidden aria-live="polite">
+    <canvas id="orb" width="560" height="560" aria-hidden="true"></canvas>
+    <div class="track"><i id="dot"></i></div>
+    <p id="loading-label" class="sr-only"></p>
+    <p class="note">Composing your song. This can take up to a minute.</p>
+  </section>
+
+  <section id="player-view" hidden>
+    <div class="stage">
+      <div class="disc face" id="disc"><span id="disc-label"></span></div>
+      <div class="recorder" id="recorder">
+        <div class="slot"></div>
+        <div class="window"><div class="mini face"></div></div>
+        <div>
+          <div class="lcd"><div id="lcd-title"></div><div id="lcd-time">0:00 / 0:00</div></div>
+          <div class="controls">
+            <button id="play" aria-label="Play" disabled>▶</button>
+            <button id="stop" aria-label="Stop" disabled>■</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slicer">
+      <h2>Keep your favourite part</h2>
+      <p class="note">Drag across the wave to choose a part, or drag its edges. Click to jump to a spot.</p>
+      <canvas id="wave"></canvas>
+      <p id="sel-info" class="note"></p>
+      <div class="actions">
+        <button id="play-sel">▶ Play this part</button>
+        <button id="save-sel">Download this part</button>
+        <a id="save-all" download>Download the whole song</a>
+      </div>
+    </div>
+    <button id="again">Make another song</button>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+// Day, dusk or night scene from the device's own clock and timezone; nothing is sent anywhere.
+function setScene() {
+  const h = new Date().getHours();
+  const phase = h >= 7 && h < 17 ? "day" : h >= 19 || h < 5 ? "night" : "dusk";
+  document.documentElement.style.setProperty("--hero", `url(/hero-${phase}.svg)`);
+}
+setScene(); setInterval(setScene, 10 * 60 * 1000);
+let MOODS = {}, ctx, buffer, songName = "";
+
+// ---------- Form ----------
+fetch("/api/options").then(r => r.json()).then(({ moods, choices, from, to }) => {
+  MOODS = moods;
+  const fill = (name, items) => {
+    const sel = document.querySelector(`select[name=${name}]`);
+    sel.innerHTML = `<option value="">Choose…</option>` +
+      items.map(v => `<option>${v}</option>`).join("");
+  };
+  Object.entries(choices).forEach(([k, v]) => fill(k, v));
+  fill("from", from); fill("to", to);
+});
+
+function show(view) {
+  for (const v of ["form", "loading", "player"]) $(v + "-view").hidden = v !== view;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target));
+  if (data.from === data.to) { $("error").textContent = "Please choose two different feelings."; return; }
+  $("error").textContent = "";
+  ctx = ctx || new AudioContext();  // created on a click, so the browser allows sound
+  show("loading");
+  startOrb(data.from, data.to);
+  try {
+    const [res] = await Promise.all([
+      fetch("/api/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) }),
+      sleep(7500),  // let the loading animation finish one full journey
+    ]);
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error);
+    buffer = await ctx.decodeAudioData(await (await fetch(json.song)).arrayBuffer());
+    $("save-all").href = json.song;
+    songName = `pheel-${data.from}-to-${data.to}`;
+    $("save-all").download = songName + ".wav";
+    stopOrb();
+    showPlayer(data.from, data.to);
+  } catch (err) {
+    stopOrb(); show("form");
+    $("error").textContent = err.message || "Something went wrong. Please try again.";
+  }
+});
+
+// ---------- Mood colours and the loading orb ----------
+const DARK = [70, 78, 145], WARM = [245, 180, 94];
+const lerp = (a, b, x) => a.map((v, i) => v + (b[i] - v) * x);
+const rgb = (c, a = 1) => `rgba(${c.map(Math.round)},${a})`;
+const moodColor = m => lerp(DARK, WARM, m[0]);
+function blend(a, b, p) {  // same curve as between_music.blend
+  let x = Math.min(1, Math.max(0, (p - 0.22) / 0.56));
+  x = x * x * (3 - 2 * x);
+  return [lerp(a, b, x), x];
+}
+
+let orbFrame;
+// A face drawn from the three mood numbers: valence shapes the mouth and brows,
+// energy opens the eyes, warmth adds rosy cheeks.
+function drawFace(c, [v, e, w], cx, cy, R) {
+  const ink = "rgba(22,20,32,.88)";
+  if (w * v > 0.15) {
+    c.fillStyle = `rgba(255,110,120,${0.55 * w * v})`;
+    for (const s of [-1, 1]) { c.beginPath(); c.ellipse(cx + s * R * 0.5, cy + R * 0.2, R * 0.14, R * 0.08, 0, 0, 7); c.fill(); }
+  }
+  c.fillStyle = ink; c.strokeStyle = ink; c.lineCap = "round"; c.lineWidth = R * 0.07;
+  const open = 0.22 + 0.78 * e;  // sleepy slits when low, wide when restless
+  for (const s of [-1, 1]) { c.beginPath(); c.ellipse(cx + s * R * 0.33, cy - R * 0.1, R * 0.09, R * 0.11 * open, 0, 0, 7); c.fill(); }
+  const tilt = (0.5 - v) * (1 - 2 * e) * 0.6;  // inner ends up when sad, down when tense
+  for (const s of [-1, 1]) { c.beginPath(); c.moveTo(cx + s * R * 0.5, cy - R * 0.36); c.lineTo(cx + s * R * 0.17, cy - R * 0.36 - tilt * R); c.stroke(); }
+  const curve = (v - 0.5) * 2;   // frown .. smile
+  const y = cy + R * 0.4 - curve * R * 0.1;
+  c.beginPath(); c.moveTo(cx - R * 0.3, y);
+  c.quadraticCurveTo(cx, y + curve * R * 0.34, cx + R * 0.3, y); c.stroke();
+}
+
+function startOrb(from, to) {
+  const c = $("orb").getContext("2d"), t0 = performance.now();
+  document.body.style.setProperty("--a", rgb(moodColor(MOODS[from])));
+  document.body.style.setProperty("--b", rgb(moodColor(MOODS[to])));
+  $("loading-label").textContent = `Composing a song that moves from ${from} to ${to}.`;
+  let angle = 0, last = t0;
+  const draw = now => {
+    const elapsed = (now - t0) / 1000, p = Math.min(1, (elapsed % 8) / 7);
+    const [m] = blend(MOODS[from], MOODS[to], p), [v, e, w] = m;
+    angle += (now - last) / 1000 * Math.PI * (0.5 + 2.5 * e); last = now;  // faster when busy
+    const col = moodColor(m);
+    c.clearRect(0, 0, 560, 560);
+    const halo = c.createRadialGradient(280, 280, 200, 280, 280, 280);
+    halo.addColorStop(0, rgb(col, 0.12 + 0.35 * w)); halo.addColorStop(1, rgb(col, 0));
+    c.fillStyle = halo; c.fillRect(0, 0, 560, 560);
+    c.save(); c.translate(280, 280);
+    c.beginPath(); c.arc(0, 0, 236, 0, 7); c.fillStyle = "#121318"; c.fill();
+    c.lineWidth = 1;
+    for (let r = 108; r < 232; r += 5) {
+      c.beginPath(); c.arc(0, 0, r, 0, 7);
+      c.strokeStyle = `rgba(255,255,255,${r % 15 < 5 ? 0.07 : 0.035})`; c.stroke();
+    }
+    c.rotate(angle);  // two coloured reflections turn with the record
+    if (c.createConicGradient) {
+      const g = c.createConicGradient(0, 0, 0);
+      for (const [at, a] of [[0, 0], [0.08, 0.3], [0.16, 0], [0.5, 0], [0.58, 0.3], [0.66, 0], [1, 0]]) g.addColorStop(at, rgb(col, a));
+      c.fillStyle = g; c.beginPath(); c.arc(0, 0, 234, 0, 7); c.arc(0, 0, 104, 0, 7, true); c.fill();
+    }
+    c.restore();
+    const lab = c.createRadialGradient(262, 262, 10, 280, 280, 100);  // label stays upright so the face reads
+    lab.addColorStop(0, rgb(lerp(col, [255, 255, 255], 0.45))); lab.addColorStop(1, rgb(col));
+    c.beginPath(); c.arc(280, 280, 100, 0, 7); c.fillStyle = lab; c.fill();
+    drawFace(c, m, 280 + Math.sin(now / 25) * 2.5 * e * (1 - v), 284, 100);  // restless feelings tremble
+    c.strokeStyle = "#8a8d96"; c.lineWidth = 7; c.lineCap = "round";  // tonearm
+    c.beginPath(); c.moveTo(520, 48); c.lineTo(502, 120); c.lineTo(398, 328); c.stroke();
+    c.fillStyle = "#b9bcc4"; c.beginPath(); c.arc(520, 48, 16, 0, 7); c.fill();
+    c.save(); c.translate(398, 328); c.rotate(0.46); c.fillRect(-10, -4, 20, 26); c.restore();
+    $("dot").style.left = p * 100 + "%";
+    orbFrame = requestAnimationFrame(draw);
+  };
+  orbFrame = requestAnimationFrame(draw);
+}
+const stopOrb = () => cancelAnimationFrame(orbFrame);
+
+// ---------- Disc going into the recorder ----------
+function showPlayer(from, to) {
+  stopPlayback(); pos = 0;
+  const disc = $("disc"), rec = $("recorder");
+  disc.className = "disc face"; rec.classList.remove("loaded", "playing");
+  $("play").disabled = $("stop").disabled = true;
+  $("disc-label").textContent = `${from} → ${to}`;
+  $("lcd-title").textContent = `${from} → ${to}`;
+  show("player");
+  selStart = 0; selEnd = buffer.duration; peaks = null;
+  drawWave(); updateTime();
+  requestAnimationFrame(() => requestAnimationFrame(() => disc.classList.add("in")));
+  setTimeout(() => disc.classList.add("inserted"), 900);
+  setTimeout(() => { rec.classList.add("loaded"); $("play").disabled = $("stop").disabled = false; }, 2700);
+}
+
+// ---------- Playback ----------
+let src = null, startedAt = 0, endAt = 0, pos = 0, selStart = 0, selEnd = 0;
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const now = () => src ? Math.min(endAt, ctx.currentTime - startedAt) : pos;
+
+function play(from, to) {
+  stopPlayback();
+  ctx.resume();
+  const s = src = ctx.createBufferSource();
+  s.buffer = buffer; s.connect(ctx.destination);
+  s.onended = () => { if (src === s) { src = null; pos = to >= buffer.duration - 0.05 ? 0 : from; setPlaying(false); } };
+  s.start(0, from, to - from);
+  startedAt = ctx.currentTime - from; endAt = to;
+  setPlaying(true); tick();
+}
+function stopPlayback() {
+  if (!src) return;
+  const s = src; src = null; s.onended = null; s.stop();
+  setPlaying(false);
+}
+function setPlaying(on) {
+  $("recorder").classList.toggle("playing", on);
+  $("play").textContent = on ? "❚❚" : "▶";
+  $("play").setAttribute("aria-label", on ? "Pause" : "Play");
+  updateTime(); drawWave();
+}
+function tick() { if (!src) return; updateTime(); drawWave(); requestAnimationFrame(tick); }
+function updateTime() { if (buffer) $("lcd-time").textContent = `${fmt(now())} / ${fmt(buffer.duration)}`; }
+
+$("play").onclick = () => {
+  if (src) { pos = now(); stopPlayback(); }
+  else play(pos >= buffer.duration - 0.1 ? 0 : pos, buffer.duration);
+};
+$("stop").onclick = () => { stopPlayback(); pos = 0; updateTime(); drawWave(); };
+$("play-sel").onclick = () => play(selStart, selEnd);
+$("again").onclick = () => { stopPlayback(); show("form"); };
+
+// ---------- Slicer ----------
+const wave = $("wave");
+let peaks = null, drag = null, anchor = 0, before = null;
+const W = () => wave.clientWidth;
+const xToTime = x => Math.min(buffer.duration, Math.max(0, x / W() * buffer.duration));
+const timeToX = t => t / buffer.duration * W();
+
+function drawWave() {
+  if (!buffer || $("player-view").hidden) return;
+  const dpr = devicePixelRatio || 1, w = W(), h = wave.clientHeight;
+  if (wave.width !== Math.round(w * dpr)) { wave.width = Math.round(w * dpr); wave.height = Math.round(h * dpr); peaks = null; }
+  const c = wave.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!peaks) {
+    const L = buffer.getChannelData(0), R = buffer.getChannelData(buffer.numberOfChannels - 1);
+    const step = Math.floor(L.length / w);
+    peaks = Array.from({ length: w }, (_, x) => {
+      let max = 0;
+      for (let i = x * step; i < (x + 1) * step; i += 16) max = Math.max(max, Math.abs(L[i] + R[i]) / 2);
+      return max;
+    });
+    const top = Math.max(...peaks) || 1;
+    peaks = peaks.map(v => v / top);
+  }
+  c.clearRect(0, 0, w, h);
+  const a = timeToX(selStart), b = timeToX(selEnd);
+  peaks.forEach((v, x) => {
+    c.fillStyle = x >= a && x <= b ? getComputedStyle(document.body).getPropertyValue("--b") : "#3a3e4a";
+    const bar = Math.max(1, v * (h - 10));
+    c.fillRect(x, (h - bar) / 2, 1, bar);
+  });
+  c.fillStyle = "#e8e6e3";
+  [a, b].forEach(x => c.fillRect(Math.min(w - 3, Math.max(0, x - 1.5)), 0, 3, h));
+  c.fillStyle = "#ffffff"; c.fillRect(timeToX(now()), 0, 1, h);
+  $("sel-info").textContent = `Selected ${fmt(selStart)} to ${fmt(selEnd)} (${fmt(selEnd - selStart)})`;
+}
+
+wave.addEventListener("pointerdown", e => {
+  const x = e.offsetX, t = xToTime(x);
+  before = [selStart, selEnd];
+  drag = Math.abs(x - timeToX(selStart)) < 12 ? "start" : Math.abs(x - timeToX(selEnd)) < 12 ? "end" : "new";
+  anchor = t;
+  wave.setPointerCapture(e.pointerId);
+});
+wave.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const t = xToTime(e.offsetX);
+  if (drag === "start") selStart = Math.min(t, selEnd - 1);
+  else if (drag === "end") selEnd = Math.max(t, selStart + 1);
+  else { selStart = Math.min(anchor, t); selEnd = Math.max(anchor, t); }
+  drawWave();
+});
+wave.addEventListener("pointerup", () => {
+  if (drag === "new" && selEnd - selStart < 1) {  // a click, not a drag: jump there
+    [selStart, selEnd] = before;
+    if (src) play(anchor, buffer.duration); else pos = anchor;
+  }
+  drag = null; updateTime(); drawWave();
+});
+addEventListener("resize", drawWave);
+
+$("save-sel").onclick = () => {
+  const sr = buffer.sampleRate, i0 = Math.floor(selStart * sr), i1 = Math.floor(selEnd * sr);
+  const fade = Math.floor(sr * 0.02);  // 20 ms fades avoid clicks at the cut
+  const chans = Array.from({ length: buffer.numberOfChannels }, (_, ch) => {
+    const d = buffer.getChannelData(ch).slice(i0, i1);
+    for (let i = 0; i < fade && i < d.length; i++) { const g = i / fade; d[i] *= g; d[d.length - 1 - i] *= g; }
+    return d;
+  });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(encodeWav(chans, sr));
+  a.download = `${songName}-${fmt(selStart).replace(":", "m")}s-${fmt(selEnd).replace(":", "m")}s.wav`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+function encodeWav(chans, sr) {
+  const n = chans[0].length, c = chans.length, buf = new ArrayBuffer(44 + n * c * 2), v = new DataView(buf);
+  const str = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+  str(0, "RIFF"); v.setUint32(4, 36 + n * c * 2, true); str(8, "WAVE"); str(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, c, true); v.setUint32(24, sr, true);
+  v.setUint32(28, sr * c * 2, true); v.setUint16(32, c * 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, n * c * 2, true);
+  let o = 44;
+  for (let i = 0; i < n; i++) for (let ch = 0; ch < c; ch++, o += 2)
+    v.setInt16(o, Math.max(-1, Math.min(1, chans[ch][i])) * 32767, true);
+  return new Blob([buf], { type: "audio/wav" });
+}
+</script>
+</body>
+</html>

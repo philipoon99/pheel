@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <!-- PHEEL hero: a cosy listening room at dusk. Scene sits on the right; the
+       left stays dark and empty for the headline. -->
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#191925"/><stop offset="1" stop-color="#15121a"/></linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#060a1c"/><stop offset=".45" stop-color="#0d1432"/>
+      <stop offset=".78" stop-color="#191e44"/><stop offset="1" stop-color="#272a52"/></linearGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d1511"/><stop offset="1" stop-color="#0c0a09"/></linearGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a4529"/><stop offset="1" stop-color="#3a2517"/></linearGradient>
+    <linearGradient id="chair" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a4650"/><stop offset="1" stop-color="#2a2129"/></linearGradient>
+    <radialGradient id="lamp" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffc27a" stop-opacity=".72"/><stop offset=".4" stop-color="#e79a52" stop-opacity=".18"/><stop offset="1" stop-color="#e79a52" stop-opacity="0"/></radialGradient>
+    <radialGradient id="moon" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#f6e7c8" stop-opacity=".5"/><stop offset="1" stop-color="#f6e7c8" stop-opacity="0"/></radialGradient>
+    <radialGradient id="rug" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#4a3a36"/><stop offset=".85" stop-color="#2c2220"/><stop offset="1" stop-color="#2c2220" stop-opacity="0"/></radialGradient>
+    <radialGradient id="vignette" cx=".62" cy=".5" r=".75"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient>
+    <pattern id="weave" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.1" fill="#fff" fill-opacity=".05"/></pattern>
+    <filter id="far" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="5"/></filter>
+    <filter id="mid"><feGaussianBlur stdDeviation="1.6"/></filter>
+    <filter id="near" x="-10%" y="-20%" width="120%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#wall)"/>
+
+  <!-- Window with twilight, softly out of focus -->
+  <g filter="url(#far)">
+    <rect x="1180" y="110" width="560" height="640" fill="url(#sky)"/>
+    <circle cx="1600" cy="235" r="70" fill="url(#moon)"/>
+    <circle cx="1600" cy="235" r="17" fill="#f6e7c8" opacity=".9"/>
+    <g fill="#e8e6ff" opacity=".95"><circle cx="1260" cy="180" r="2"/><circle cx="1350" cy="140" r="1.6"/><circle cx="1500" cy="200" r="1.8"/><circle cx="1690" cy="330" r="1.5"/></g>
+    <path d="M1180 690 L1290 640 L1380 665 L1470 625 L1580 660 L1660 640 L1740 668 L1740 750 L1180 750 Z" fill="#0a0d1e"/>
+    <g fill="none" stroke="#0e0c12" stroke-width="18"><rect x="1180" y="110" width="560" height="640"/><path d="M1460 110 V750 M1180 430 H1740"/></g>
+    <rect x="1130" y="80" width="64" height="760" rx="10" fill="#2a2433"/>
+    <rect x="1726" y="80" width="64" height="760" rx="10" fill="#2a2433"/>
+  </g>
+
+  <!-- Floor, rug, and cool light from the window -->
+  <rect y="800" width="1920" height="280" fill="url(#floor)"/>
+  <rect y="796" width="1920" height="6" fill="#0d0b0c"/>
+  <path d="M1180 802 L1740 802 L1900 1080 L1240 1080 Z" fill="#7d8cd6" opacity=".06"/>
+  <ellipse cx="1250" cy="945" rx="560" ry="95" fill="url(#rug)"/>
+  <ellipse cx="1250" cy="945" rx="520" ry="82" fill="url(#weave)"/>
+
+  <!-- Warm lamp glow -->
+  <circle cx="790" cy="520" r="560" fill="url(#lamp)"/>
+
+  <g filter="url(#mid)">
+    <!-- Floor lamp -->
+    <path d="M790 560 V880" stroke="#2b2521" stroke-width="7"/>
+    <ellipse cx="790" cy="884" rx="46" ry="9" fill="#221d1a"/>
+    <path d="M735 462 H845 L868 560 H712 Z" fill="#e9b673"/>
+    <path d="M712 560 H868" stroke="#ffd9a0" stroke-width="3" opacity=".8"/>
+
+    <!-- Side console with turntable -->
+    <rect x="880" y="690" width="320" height="24" rx="4" fill="url(#wood)"/>
+    <rect x="892" y="714" width="296" height="112" fill="#2e1f15"/>
+    <path d="M1040 724 V816" stroke="#22170f" stroke-width="3"/>
+    <rect x="900" y="826" width="10" height="50" fill="#2a1c12"/><rect x="1170" y="826" width="10" height="50" fill="#2a1c12"/>
+    <!-- record sleeve resting against the back of the turntable -->
+    <g transform="rotate(-7 1110 620)">
+      <rect x="1050" y="560" width="120" height="120" rx="3" fill="#c7a27a"/>
+      <circle cx="1110" cy="620" r="34" fill="#e3c191"/><circle cx="1110" cy="620" r="12" fill="#8c5f3c"/>
+    </g>
+    <rect x="915" y="656" width="220" height="36" rx="5" fill="#2b211c"/>
+    <ellipse cx="1005" cy="657" rx="84" ry="14" fill="#0b0b0e"/>
+    <ellipse cx="1005" cy="656" rx="28" ry="5" fill="#b86f45"/>
+    <path d="M1118 646 L1090 640 L1046 655" stroke="#b9bcc4" stroke-width="3" fill="none"/>
+    <circle cx="1118" cy="646" r="6" fill="#8a8d96"/>
+    <!-- small plant on the console -->
+    <rect x="1150" y="660" width="34" height="30" rx="4" fill="#3e302a"/>
+    <g fill="#35523f"><ellipse cx="1160" cy="642" rx="8" ry="22" transform="rotate(-25 1160 642)"/><ellipse cx="1172" cy="636" rx="8" ry="26"/><ellipse cx="1184" cy="644" rx="8" ry="20" transform="rotate(28 1184 644)"/></g>
+
+    <!-- Armchair, warm rim light from the lamp -->
+    <rect x="1330" y="600" width="260" height="220" rx="60" fill="url(#chair)"/>
+    <rect x="1305" y="760" width="310" height="90" rx="32" fill="url(#chair)"/>
+    <rect x="1282" y="700" width="72" height="160" rx="34" fill="#4c3b44"/>
+    <rect x="1566" y="700" width="72" height="160" rx="34" fill="#352a31"/>
+    <path d="M1300 724 Q1292 790 1300 850" stroke="#ffbf80" stroke-width="3" opacity=".25" fill="none"/>
+    <rect x="1320" y="858" width="12" height="26" fill="#1f1714"/><rect x="1588" y="858" width="12" height="26" fill="#1f1714"/>
+    <rect x="1400" y="690" width="120" height="70" rx="22" fill="#6b5560" opacity=".7"/>
+
+    <!-- Tall plant by the window -->
+    <rect x="1785" y="770" width="92" height="112" rx="8" fill="#3a2d27"/>
+    <g fill="#2c4636">
+      <ellipse cx="1800" cy="690" rx="22" ry="80" transform="rotate(-30 1800 690)"/>
+      <ellipse cx="1835" cy="650" rx="24" ry="100"/>
+      <ellipse cx="1872" cy="690" rx="22" ry="82" transform="rotate(32 1872 690)"/>
+      <ellipse cx="1820" cy="610" rx="18" ry="70" transform="rotate(-12 1820 610)" fill="#34543f"/>
+    </g>
+  </g>
+
+  <!-- Low wooden table in the foreground, most out of focus -->
+  <g filter="url(#near)">
+    <rect x="960" y="905" width="400" height="26" rx="8" fill="url(#wood)"/>
+    <rect x="985" y="931" width="16" height="90" fill="#3a2517"/><rect x="1320" y="931" width="16" height="90" fill="#3a2517"/>
+    <rect x="1050" y="880" width="110" height="26" rx="3" fill="#6f6a7d"/>
+    <rect x="1230" y="866" width="40" height="40" rx="6" fill="#d8cfc4"/>
+  </g>
+
+  <rect width="1920" height="1080" fill="url(#vignette)"/>
+</svg>

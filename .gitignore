@@ -1,0 +1,8 @@
+# Generated songs and testers' answers: private, never commit
+output/
+__pycache__/
+*.wav
+*.mp3
+
+# Private planning notes: keep on this computer only
+CLAUDE.md
