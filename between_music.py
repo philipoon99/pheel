@@ -2,7 +2,8 @@
 """PHEEL: generate music that moves from one feeling to another.
 
 No AI model, samples or music service: every note is composed by rules and
-synthesised here. Needs Python 3.9+ and numpy. ffmpeg is optional (for MP3).
+synthesised here (piano and strings with a band of drums, bass, organ,
+electric piano and guitar). Needs Python 3.9+ and numpy. ffmpeg is optional (for MP3).
 
   python between_music.py --from "overwhelmed" --to "at peace"
   python between_music.py --from "tired" --to "hopeful" --blind
@@ -93,12 +94,17 @@ def read_mood(text):
 # changes the feelings: the start and destination moods come only from A and B.
 @dataclass(frozen=True)
 class Listener:
-    rhythm: float = 0.0   # 0..1 off-beat hi-hat and syncopated bass
+    rhythm: float = 0.0   # 0..1 louder hi-hat, chord stabs and syncopated bass
     sparkle: float = 0.0  # 0..1 soft octave-up doubling of the melody
     tempo: float = 0.0    # BPM added to every bar
     strings: float = 0.0  # added to the strings' level
     touch: float = 1.0    # loudness of the piano accompaniment
     reverb: float = 0.28  # room level
+    drums: float = 1.0    # loudness of each band instrument
+    bass: float = 1.0
+    organ: float = 1.0
+    epiano: float = 1.0
+    guitar: float = 1.0
 
 
 # Judgement calls, like MOODS. Tune by ear and with testers' feedback.
@@ -108,10 +114,13 @@ AGE_STYLE = {
     "35-44": {"rhythm": 0.25, "sparkle": 0.25, "tempo": 2},
 }
 SOUND = {  # the listener's own answer to "How would you like it to sound?"
-    "Calm and soothing": {"tempo": -6, "rhythm": -0.5, "touch": 0.8, "reverb": 0.38},
+    "Calm and soothing": {"tempo": -6, "rhythm": -0.5, "touch": 0.8, "reverb": 0.38,
+                         "drums": 0.5, "bass": 0.8},
     "Balanced and atmospheric": {},
-    "Energetic and uplifting": {"tempo": 8, "rhythm": 0.5, "sparkle": 0.3},
-    "Deep and cinematic": {"tempo": -3, "strings": 0.15, "reverb": 0.42},
+    "Energetic and uplifting": {"tempo": 8, "rhythm": 0.5, "sparkle": 0.3,
+                                "drums": 1.3, "bass": 1.15},
+    "Deep and cinematic": {"tempo": -3, "strings": 0.15, "reverb": 0.42,
+                           "drums": 0.8, "organ": 1.5, "epiano": 0.8},
 }
 # Recorded as listening context only; it doesn't shape the music.
 OCCUPATIONS = [
@@ -128,7 +137,7 @@ def listener_for(age=None, sound=None):
     for k, v in AGE_STYLE.get(age, {}).items():
         s[k] += v
     for k, v in SOUND.get(sound, {}).items():
-        s[k] = v if k in ("touch", "reverb") else s[k] + v
+        s[k] = s[k] + v if k in ("rhythm", "sparkle", "tempo", "strings") else v
     s["rhythm"] = min(1.0, max(0.0, s["rhythm"]))
     s["sparkle"] = min(1.0, max(0.0, s["sparkle"]))
     return Listener(**s)
@@ -334,15 +343,90 @@ def plan_song(seed):
     }
 
 
+# The band around the piano and strings. BAND_VOLUME balances the parts against
+# them; Listener scales each part for the whole song. Tune by ear.
+BAND_VOLUME = {"drums": 1.93, "bass": 0.61, "organ": 0.91, "epiano": 0.84,
+               "guitar": 4.35}
+LEAD = {"dev": "guitar", "return": "epiano"}  # who plays the tune; else piano
+LEAD_VOLUME = {"piano": 0.55, "guitar": 2.35, "epiano": 0.78}
+
+
+def band_notes(bars, seed, L):
+    """Drums and bass throughout; electric piano chords in the first part, organ
+    in the development, picked guitar in the return. Each part follows the
+    bar's chord and energy, so the band thins out or builds with the mood."""
+    rng = random.Random(f"pheel-band-{seed}")  # leaves the piano's timing alone
+    notes = []
+
+    def play(part, name, b, pos, midi, length, vol, pan, late=0.006):
+        notes.append((name, b["t"] + pos * b["beat"] + rng.uniform(0, late), midi,
+                      length, vol * BAND_VOLUME[part] * getattr(L, part), pan))
+
+    for i, b in enumerate(bars):
+        beat, e, chord, root = b["beat"], b["e"], b["chord"], b["bass"]
+        after = bars[i + 1] if i + 1 < len(bars) else b
+
+        if i >= 2 and b["kind"] != "rest":
+            def hit(name, pos, vol, pan=0.0):
+                play("drums", name, b, pos, 0, 0, vol * rng.uniform(0.88, 1.05), pan)
+            hit("kick", 0, 0.5 + 0.4 * e)
+            if e > 0.3:
+                hit("kick", 2, 0.3 + 0.4 * e)
+                hit("snare", 1, 0.45 * e)
+                hit("snare", 3, 0.5 * e)
+            if e > 0.7:
+                hit("kick", 2.5, 0.45 * e)
+            step = 0.5 if e > 0.4 else 1
+            for k in range(int(4 / step)):
+                hit("hat", k * step, (0.08 + 0.16 * e) * (1 + 0.5 * L.rhythm)
+                    * (1 if k % 2 else 0.7), 0.3)
+            if after["kind"] != b["kind"] and e > 0.2:  # fill into the next section
+                for k in range(4):
+                    hit("tom", 3 + k / 4, (0.3 + 0.35 * e) * (0.6 + 0.13 * k),
+                        -0.3 + 0.2 * k)
+
+        if i >= 2:
+            tones = {m % 12 for m in chord}
+            fifth = next((m for m in range(root + 5, root + 9) if m % 12 in tones), root)
+            line = [(0, root, 3.5)]
+            if e > 0.3:
+                line = [(0, root, 1.4), (1.5, root, 0.5), (2, fifth, 1.4),
+                        (3.5, after["bass"], 0.5)]
+            if e > 0.7:
+                line = [(k / 2, m, 0.45) for k, m in enumerate(
+                    [root, root, root + 12, root, fifth, fifth, root, after["bass"]])]
+            for pos, midi, length in line:
+                play("bass", "bass", b, pos, midi, length * beat, 0.8, 0.0)
+
+        if b["kind"] == "A" and b["section"] == "main":  # between the piano's beats
+            hits = [0.5, 1.5, 2.75] if e > 0.6 else [0.5, 2.5] if e > 0.3 else [1]
+            for pos in hits:
+                for midi in chord[1:]:
+                    play("epiano", "epiano", b, pos, midi,
+                         (0.9 if e > 0.6 else 2.2) * beat, 0.4, 0.4, late=0.03)
+        elif b["section"] == "dev":
+            for k, midi in enumerate(chord):
+                play("organ", "organ", b, 0, midi, 4 * beat + 0.15, 0.3,
+                     -0.35 + 0.15 * k, late=0)
+        elif b["section"] == "return":  # finger-picked chord
+            order = [0, 2, 1, 3, 2, 1, 3, 2] if e > 0.35 else [0, 1, 2, 3]
+            for k, idx in enumerate(order):
+                play("guitar", "guitar", b, k * 4 / len(order), chord[idx],
+                     2.5 * beat, 0.5 * rng.uniform(0.8, 1), -0.4, late=0.01)
+    return notes
+
+
 def compose(start, end, seconds, seed, listener=Listener()):
     """Form: intro (4 bars, no melody) -> main melody, varied on each repeat
     -> from 40% of the piece a development (4 bars' rest, a second melody on
-    piano and strings, other progressions and shapes) -> the main melody
-    returns with high strings -> a half cadence and a final chord."""
+    guitar and strings, other progressions and shapes) -> the main melody
+    returns on electric piano with high strings -> a half cadence and a final
+    chord. band_notes adds the drums, bass, organ, electric piano and guitar."""
     rng = random.Random(seed)  # performance only: timing and touch
     P, L = plan_song(seed), listener
     key = P["key"]
     notes, sections = [], []  # note: (instrument, time, midi, length, vol, pan)
+    bars = []  # what the band needs to know about each bar
     t, bar, ring, anchor = 0.0, 0, 9.0, 55
     kind, phrase_start, phrase_end = "intro", 0, 4
     a_count, dev_done, variation = 0, False, "plain"
@@ -386,6 +470,8 @@ def compose(start, end, seconds, seed, listener=Listener()):
                          "section": kind, "chord": chord_name(root, colour, key),
                          "harmony": bank, "energy": round(e, 2),
                          "strings": round(m.warmth, 2)})
+        bars.append({"t": t, "beat": beat, "e": e, "chord": upper, "bass": bass,
+                     "kind": kind, "section": section})
         human = lambda amount=0.008: rng.uniform(0, amount)
 
         notes.append(("piano", t + human(), bass, 4 * beat, 0.50, -0.15))
@@ -394,11 +480,6 @@ def compose(start, end, seconds, seed, listener=Listener()):
                 notes.append(("piano", t + b * beat + human(), bass, beat,
                               0.30 * e, -0.15))
         if L.rhythm > 0.2 and bar >= 2 and not last:
-            for step in range(8):  # light off-beat percussion
-                off = step % 2
-                notes.append(("hat", t + step * beat / 2 + human(0.004), 0, 0.1,
-                              L.rhythm * (0.05 + 0.07 * e) * (1 if off else 0.6),
-                              0.3 if off else -0.3))
             notes.append(("piano", t + 1.5 * beat + human(), bass, beat,
                           0.22 * L.rhythm, -0.15))
 
@@ -458,8 +539,10 @@ def compose(start, end, seconds, seed, listener=Listener()):
                 step = snap(step, chord)
             midi = step_midi(step, key)
             start_at = t + b * beat + human(0.015)
-            notes.append(("piano", start_at, midi, length * beat * 1.2,
-                          0.55 * rng.uniform(0.92, 1.05), 0.1))
+            # The tune passes from piano to guitar, then to electric piano.
+            lead = LEAD.get(section, "piano")
+            notes.append((lead, start_at, midi, length * beat * 1.2,
+                          LEAD_VOLUME[lead] * rng.uniform(0.92, 1.05), 0.1))
             if L.sparkle > 0.4:  # brighter: a soft octave-up sparkle
                 notes.append(("piano", start_at, midi + 12,
                               length * beat * 0.6, 0.18 * L.sparkle, 0.35))
@@ -489,7 +572,7 @@ def compose(start, end, seconds, seed, listener=Listener()):
         notes.append(("piano", t + 0.09 * i, midi, 8, 0.42, -0.2 + 0.08 * i))
         notes.append(("strings", t, midi, 6, 0.03 + 0.10 * end.warmth,
                       -0.5 + 0.2 * i))
-    return notes, sections
+    return notes + band_notes(bars, seed, L), sections
 
 
 # ---------- 3. Sound ----------
@@ -541,9 +624,79 @@ def hat_tone():
     return (out / np.max(np.abs(out))).astype(np.float32)
 
 
-def render(notes, seconds, seed, reverb=0.28):
+def norm(x):
+    return (x / np.max(np.abs(x))).astype(np.float32)
+
+
+def secs(length):
+    return np.arange(int(SR * length)) / SR
+
+
+def noise(n, seed):
+    return np.random.default_rng(seed).standard_normal(n)
+
+
+@lru_cache(maxsize=None)
+def drum_tone(name):
+    if name == "kick":  # a sine whose pitch drops quickly
+        t = secs(0.4)
+        return norm(np.sin(2 * np.pi * (48 * t + 90 / 30 * (1 - np.exp(-30 * t))))
+                    * np.exp(-9 * t))
+    if name == "snare":  # soft, brush-like: a short body plus noise
+        t = secs(0.25)
+        return norm(0.5 * np.sin(2 * np.pi * 185 * t) * np.exp(-28 * t)
+                    + 0.35 * noise(len(t), 1) * np.exp(-20 * t))
+    if name == "tom":
+        t = secs(0.5)
+        return norm(np.sin(2 * np.pi * (95 * t + 40 / 18 * (1 - np.exp(-18 * t))))
+                    * np.exp(-7 * t))
+    return hat_tone()
+
+
+@lru_cache(maxsize=None)
+def band_tone(name, midi):
+    f = hz(midi)
+    if name == "bass":  # round and plucked, with enough overtones for small speakers
+        t = secs(3)
+        return norm(sum(n ** -1.6 * np.sin(2 * np.pi * f * n * t)
+                        * np.exp(-(0.9 + 0.9 * n) * t) for n in range(1, 8))
+                    * np.minimum(1, t / 0.006))
+    if name == "organ":  # drawbars with a slow rotary wobble
+        t = secs(6)
+        bars = ((0.5, 0.5), (1, 1), (1.5, 0.35), (2, 0.6), (3, 0.3), (4, 0.2))
+        wobble = 0.0012 * f * np.sin(2 * np.pi * 0.9 * t)
+        return norm(sum(a * np.sin(2 * np.pi * f * h * t + h * wobble)
+                        for h, a in bars) * (1 + 0.08 * np.sin(2 * np.pi * 0.9 * t)))
+    if name == "epiano":  # FM: a mellow body and a bell-like attack
+        t = secs(4)
+        body = np.sin(2 * np.pi * f * t + 1.1 * np.exp(-2.5 * t) * np.sin(2 * np.pi * f * t))
+        bell = np.sin(2 * np.pi * f * t + 0.7 * np.exp(-9 * t) * np.sin(2 * np.pi * 14 * f * t))
+        return norm((0.7 * body + 0.3 * bell) * np.exp(-1.1 * t) * np.minimum(1, t / 0.003))
+    # guitar: Karplus-Strong plucked string, worked out one period at a time
+    n = int(SR * 3.5)
+    size = int(SR / f - 0.5)
+    pluck = noise(size, midi)
+    pluck = np.convolve(np.r_[pluck, pluck], np.ones(5) / 5, "same")[:size]
+    period, chunks = pluck - pluck.mean(), []
+    for _ in range(n // size + 2):
+        chunks.append(period)
+        period = 0.4985 * (period + np.roll(period, 1))
+    raw = np.concatenate(chunks)
+    # Resample slightly so the whole-sample loop is exactly in tune.
+    at = np.arange(n) * (size + 0.5) / (SR / f)  # averaging adds half a sample
+    out = np.interp(at, np.arange(len(raw)), raw)
+    return norm(out * np.minimum(1, secs(3.5) / 0.002))
+
+
+DRUMS = {"kick", "snare", "tom", "hat"}
+BAND = {"bass", "organ", "epiano", "guitar"}
+ROOM = {"kick": 0.2, "bass": 0.2}  # share sent to the room; less keeps the low end clear
+
+
+def mix_notes(notes, seconds, seed, reverb):
     total = int(SR * seconds)
     mix = np.zeros((2, total), dtype=np.float32)
+    send = np.zeros((2, total), dtype=np.float32)
     for kind, start, midi, length, volume, pan in notes:
         if kind == "piano":
             tone = piano_tone(midi, min(4, int(volume * 6)))
@@ -551,10 +704,18 @@ def render(notes, seconds, seed, reverb=0.28):
             env = np.ones(n, dtype=np.float32)
             release = min(n, int(SR * 0.5))
             env[-release:] = np.linspace(1, 0, release) ** 2
-        elif kind == "hat":
-            tone = hat_tone()
+        elif kind in DRUMS:
+            tone = drum_tone(kind)
             n = len(tone)
             env = np.ones(n, dtype=np.float32)
+        elif kind in BAND:
+            tone = band_tone(kind, midi)
+            n = min(len(tone), int(SR * (length + 0.12)))
+            env = np.ones(n, dtype=np.float32)
+            edge = min(n // 2, int(SR * 0.12))
+            env[-edge:] = np.linspace(1, 0, edge)
+            if kind == "organ":
+                env[:edge] = np.linspace(0, 1, edge)
         else:
             tone = string_tone(midi)
             n = min(len(tone), int(SR * length))
@@ -568,8 +729,10 @@ def render(notes, seconds, seed, reverb=0.28):
             continue
         sound = tone[:n] * env[:n] * volume
         angle = (pan + 1) * np.pi / 4
-        mix[0, i:i + n] += sound * np.cos(angle)
-        mix[1, i:i + n] += sound * np.sin(angle)
+        to_room = ROOM.get(kind, 0.5 if kind in DRUMS | BAND else 1.0)
+        for ch, side in enumerate((np.cos(angle), np.sin(angle))):
+            mix[ch, i:i + n] += sound * side
+            send[ch, i:i + n] += sound * side * to_room
 
     # Room: convolve with softly filtered, decaying noise.
     rng = np.random.default_rng(seed)
@@ -579,9 +742,13 @@ def render(notes, seconds, seed, reverb=0.28):
     for ch in range(2):
         room = np.convolve(rng.standard_normal(size), np.ones(14) / 14, "same") * decay
         room /= np.sqrt(np.sum(room ** 2))
-        wet = np.fft.irfft(np.fft.rfft(mix[ch], fft) * np.fft.rfft(room, fft), fft)
+        wet = np.fft.irfft(np.fft.rfft(send[ch], fft) * np.fft.rfft(room, fft), fft)
         mix[ch] += reverb * wet[:total].astype(np.float32)
+    return mix
 
+
+def render(notes, seconds, seed, reverb=0.28):
+    mix = mix_notes(notes, seconds, seed, reverb)
     # Same average level for every piece, so loudness can't sway a listener.
     mix *= 0.09 / np.sqrt(np.mean(mix ** 2))
     knee = 0.6  # leave normal levels alone and round off only the peaks
