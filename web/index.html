@@ -40,7 +40,7 @@
   .note { color:var(--muted); font-size:13px; }
   .error { color:#ff9b8a; min-height:1.5em; }
 
-  /* Loading: a spinning record whose face moves from the first feeling to the second */
+  /* Loading: a spinning record whose centre moves from the first feeling to the second */
   #loading-view { text-align:center; }
   #orb { width:280px; height:280px; }
   .track { position:relative; height:4px; width:260px; margin:8px auto 10px; border-radius:2px; background:linear-gradient(90deg, var(--a), var(--b)); }
@@ -48,18 +48,17 @@
   .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 
   /* Disc and recorder */
-  .stage { position:relative; height:400px; overflow:hidden; }
-  .face { border-radius:50%; background:
-      radial-gradient(circle, var(--bg) 0 8%, #c9ccd3 8.5% 15%, rgba(255,255,255,.2) 15.5% 16.5%, transparent 17%),
-      conic-gradient(from 30deg, var(--a), #e9edf5, var(--b), #f7f2ff, var(--a));
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.4); }
+  .stage { position:relative; height:432px; overflow:hidden; }
+  .face { border-radius:50%; background:  /* hole, clear hub, a faint sheen, then the cover (see coverArt) */
+      radial-gradient(circle closest-side, var(--bg) 0 7%, #c9ccd3 8% 14%, rgba(255,255,255,.45) 14.5% 16%, transparent 16.5%),
+      conic-gradient(from 30deg, transparent, rgba(255,255,255,.2) 8%, transparent 16% 50%, rgba(255,255,255,.2) 58%, transparent 66%),
+      var(--cover, none) center / cover; }
   .disc { position:absolute; left:50%; top:10px; width:200px; height:200px; margin-left:-100px; z-index:1;
     opacity:0; transform:translateY(-40px); box-shadow:0 10px 30px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.4);
     transition: transform 1.8s cubic-bezier(.55,0,.25,1), opacity .4s; }
   .disc.in { opacity:1; transform:translateY(0); transition: transform .7s ease-out, opacity .7s; }
-  .disc.inserted { opacity:1; transform:translateY(215px) rotate(220deg); }
-  .disc span { position:absolute; top:22%; width:100%; text-align:center; font-size:12px; font-weight:600; letter-spacing:.12em; color:#222; text-transform:uppercase; }
-  .recorder { position:absolute; top:190px; left:50%; transform:translateX(-50%); width:min(520px, 100%); height:210px; z-index:2;
+  .disc.inserted { opacity:1; transform:translateY(247px) rotate(220deg); }
+  .recorder { position:absolute; top:222px; left:50%; transform:translateX(-50%); width:min(520px, 100%); height:210px; z-index:2;
     border-radius:14px; background:linear-gradient(#2b2f3a, #1a1d25); box-shadow:inset 0 1px 0 rgba(255,255,255,.08), 0 20px 40px rgba(0,0,0,.45);
     padding:34px 24px 20px; display:grid; grid-template-columns:120px 1fr; gap:22px; align-items:center; }
   .slot { position:absolute; top:-3px; left:50%; width:236px; height:7px; margin-left:-118px; border-radius:4px; background:#04050a; box-shadow:0 2px 4px #000; }
@@ -125,7 +124,7 @@
 
   <section id="player-view" hidden>
     <div class="stage">
-      <div class="disc face" id="disc"><span id="disc-label"></span></div>
+      <div class="disc face" id="disc" role="img"></div>
       <div class="recorder" id="recorder">
         <div class="slot"></div>
         <div class="window"><div class="mini face"></div></div>
@@ -209,48 +208,299 @@ $("form").addEventListener("submit", async e => {
   }
 });
 
-// ---------- Mood colours and the loading orb ----------
-const DARK = [70, 78, 145], WARM = [245, 180, 94];
+// ---------- Feelings as moving abstracts, and the loading record ----------
 const lerp = (a, b, x) => a.map((v, i) => v + (b[i] - v) * x);
 const rgb = (c, a = 1) => `rgba(${c.map(Math.round)},${a})`;
-const moodColor = m => lerp(DARK, WARM, m[0]);
+const clamp01 = x => Math.min(1, Math.max(0, x));
+const smooth = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const TAU = Math.PI * 2, sin = Math.sin, cos = Math.cos;
+const rand = n => { const x = sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };  // same n, same number
 function blend(a, b, p) {  // same curve as between_music.blend
-  let x = Math.min(1, Math.max(0, (p - 0.22) / 0.56));
-  x = x * x * (3 - 2 * x);
+  const x = smooth((p - 0.22) / 0.56);
   return [lerp(a, b, x), x];
 }
 
+// Each feeling: [main colour, second colour, background].
+const PALETTE = {
+  overwhelmed: [[112, 126, 158], [104, 98, 176], [24, 27, 48]],
+  anxious:     [[38, 222, 214], [246, 206, 132], [10, 38, 46]],
+  angry:       [[206, 34, 54], [190, 84, 40], [38, 8, 14]],
+  scattered:   [[244, 148, 128], [164, 134, 194], [42, 32, 56]],
+  unsure:      [[172, 164, 160], [186, 172, 220], [56, 53, 62]],
+  sad:         [[104, 140, 184], [70, 82, 102], [24, 30, 42]],
+  lonely:      [[78, 80, 168], [222, 228, 248], [13, 14, 38]],
+  tired:       [[136, 98, 134], [216, 192, 158], [42, 29, 46]],
+  calm:        [[134, 214, 190], [178, 202, 168], [30, 74, 76]],
+  rested:      [[255, 240, 208], [140, 194, 232], [82, 142, 188]],
+  focused:     [[64, 224, 244], [122, 144, 168], [22, 34, 48]],
+  hopeful:     [[250, 176, 122], [255, 218, 130], [124, 74, 98]],
+  confident:   [[246, 176, 48], [22, 122, 128], [8, 52, 60]],
+  happy:       [[255, 208, 64], [255, 130, 104], [190, 74, 84]],
+  excited:     [[255, 144, 38], [240, 52, 150], [92, 14, 80]],
+};
+
+// Each scene draws in a circle of radius 150 around (0, 0). s is the seconds
+// since it began to appear; a and b are its two colours, already blended with
+// the other feeling's during the shift.
+const disc = (c, x, y, r, fill) => { c.beginPath(); c.arc(x, y, Math.max(0, r), 0, TAU); c.fillStyle = fill; c.fill(); };
+const ring = (c, x, y, r, width, stroke) => { c.beginPath(); c.arc(x, y, Math.max(0, r), 0, TAU); c.lineWidth = width; c.strokeStyle = stroke; c.stroke(); };
+function glow(c, x, y, r, col, alpha) {
+  const g = c.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, rgb(col, alpha)); g.addColorStop(1, rgb(col, 0));
+  disc(c, x, y, r, g);
+}
+function path(c, points, close) {
+  c.beginPath(); points.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
+  if (close) c.closePath();
+}
+const across = f => Array.from({ length: 95 }, (_, i) => [-188 + i * 4, f(-188 + i * 4)]);
+const WHITE = [255, 255, 255];
+
+const SCENES = {
+  overwhelmed(c, s, a, b) {  // stacked waves that rush, pause, and keep rising
+    const step = 1.5, run = Math.floor(s / step) + smooth((s % step) / 1.05);
+    const surge = sin(Math.PI * clamp01((s % step) / 1.05));
+    for (let i = 0; i < 6; i++) {
+      const y0 = -62 + i * 38 - Math.min(40, s * 9) - surge * (16 - i * 2), dir = i % 2 ? -1 : 1;
+      const top = across(x => y0 - (24 + 8 * surge) * (1 - Math.abs(sin(x / (44 + i * 5) + dir * run * 1.5 + i * 1.9))) ** 1.4);
+      path(c, [...top, [188, 200], [-188, 200]], true);
+      c.fillStyle = rgb(lerp(lerp(a, b, (i % 3) / 2), [16, 18, 36], 0.1 + i * 0.11), 0.92); c.fill();
+      path(c, top); c.lineWidth = 2.5; c.strokeStyle = rgb(lerp(a, WHITE, 0.55), 0.75 - i * 0.08); c.stroke();
+    }
+  },
+  anxious(c, s, a, b) {  // unevenly spaced ticks trembling around a tight ring
+    const k = Math.floor(s * 22), beat = Math.exp(-5 * ((s * 1.9) % 1));
+    glow(c, 0, 0, 120, a, 0.2 + 0.12 * beat);
+    c.lineCap = "round";
+    for (let i = 0; i < 60; i++) {
+      const at = (i + rand(i) * 1.5) / 60 * TAU, shake = rand(i * 7 + k) - 0.5;
+      const r0 = 68 + shake * 9, r1 = r0 + 10 + rand(i + 90) * 30 + 14 * beat * rand(i + k * 3);
+      path(c, [[cos(at) * r0, sin(at) * r0], [cos(at + shake * 0.03) * r1, sin(at + shake * 0.03) * r1]]);
+      c.lineWidth = 2.6; c.strokeStyle = rgb(i % 4 ? a : b, 0.9); c.stroke();
+    }
+    for (const [r, col, n] of [[54, a, 1], [44, b, 2]]) {
+      path(c, Array.from({ length: 72 }, (_, i) => {
+        const q = r + (rand(i * n + k * 13) - 0.5) * 7;
+        return [cos(i / 72 * TAU) * q, sin(i / 72 * TAU) * q];
+      }), true);
+      c.lineWidth = 2.2; c.strokeStyle = rgb(col, 0.9); c.stroke();
+    }
+    disc(c, (rand(k) - 0.5) * 5, (rand(k + 5) - 0.5) * 5, 9 + 5 * beat, rgb(lerp(b, WHITE, 0.4)));
+  },
+  angry(c, s, a, b) {  // shards thrust out, rebound and stop dead
+    const f = (s % 0.95) / 0.95, k = Math.floor(s / 0.95);
+    const push = f < 0.16 ? f / 0.16 : f < 0.28 ? 1 - (f - 0.16) / 0.12 * 0.3 : f < 0.8 ? 0.7 : 0.7 * (1 - (f - 0.8) / 0.2);
+    glow(c, 0, 0, 150, a, 0.25 + 0.25 * push);
+    for (let j = 2; j >= 0; j--) {
+      const n = 8 + j * 3, inner = 20 + j * 36 + push * (12 + j * 9);
+      for (let i = 0; i < n; i++) {
+        const id = i + j * 40, at = (i + rand(id) * 0.5) / n * TAU + (k % 2) * 0.12, w = TAU / n * (0.26 + rand(id + 9) * 0.16);
+        const tip = inner + 24 + rand(id + 3) * 30, P = (q, r) => [cos(q) * r, sin(q) * r];
+        path(c, [P(at - w, inner), P(at - w * 0.4, inner + 13), P(at + w * 0.2, tip), P(at + w, inner + 6), P(at + w * 0.3, inner - 7)], true);
+        c.fillStyle = rgb(lerp(i % 2 ? a : b, [255, 190, 130], 0.32 * rand(id + 5) * (1 - j * 0.3)), 0.95); c.fill();
+      }
+    }
+    path(c, Array.from({ length: 10 }, (_, i) => { const r = (i % 2 ? 8 : 19) + push * 7; return [cos(i * 0.628) * r, sin(i * 0.628) * r]; }), true);
+    c.fillStyle = rgb([255, 214, 180]); c.fill();
+  },
+  scattered(c, s, a, b) {  // sparks on unrelated orbits that sometimes collide
+    const at = (i, t) => {
+      const q = rand(i) * TAU + t * (0.7 + rand(i + 20) * 1.3) * (i % 2 ? 1 : -1), r = 26 + rand(i + 40) * 52;
+      return [(rand(i + 60) - 0.5) * 130 + cos(q) * r, (rand(i + 80) - 0.5) * 130 + sin(q) * r * (0.6 + 0.4 * rand(i + 30))];
+    };
+    const now = Array.from({ length: 17 }, (_, i) => at(i, s));
+    now.forEach(([x, y], i) => {
+      const col = i % 2 ? a : b;
+      for (let j = 12; j > 0; j--) disc(c, ...at(i, s - j * 0.035), 4.5 * (1 - j / 13), rgb(col, 0.4 * (1 - j / 13)));
+      glow(c, x, y, 20, col, 0.5);
+      disc(c, x, y, 3.5 + rand(i + 7) * 4, rgb(lerp(col, WHITE, 0.35)));
+      for (let j = 0; j < i; j++) {
+        const near = 1 - Math.hypot(x - now[j][0], y - now[j][1]) / 24;
+        if (near <= 0) continue;
+        const mx = (x + now[j][0]) / 2, my = (y + now[j][1]) / 2;
+        for (let r = 0; r < 7; r++) {
+          const q = r / 7 * TAU + i;
+          path(c, [[mx + cos(q) * 9, my + sin(q) * 9], [mx + cos(q) * (11 + 20 * near), my + sin(q) * (11 + 20 * near)]]);
+          c.lineWidth = 2; c.strokeStyle = rgb([255, 236, 220], near); c.stroke();
+        }
+      }
+    });
+  },
+  unsure(c, s, a, b) {  // a blob that leans towards two shapes and picks neither
+    const lean = 0.72 * sin(s * 1.35) + 0.2 * sin(s * 3.1 + 1);
+    const shape = (m, size) => Array.from({ length: 90 }, (_, i) => {
+      const q = i / 90 * TAU, r = size * (1 + (1 - m) * 0.26 * cos(2 * q) + m * 0.2 * cos(3 * q + 1.57));
+      return [cos(q) * r, sin(q) * r];
+    });
+    for (const [side, m, col] of [[-1, 0, a], [1, 1, b]]) {
+      c.save(); c.translate(side * 50, 10); c.rotate(side * 0.35);
+      path(c, shape(m, 66), true); c.lineWidth = 2; c.setLineDash([5, 8]); c.strokeStyle = rgb(col, 0.3 + 0.3 * clamp01(side * lean)); c.stroke();
+      c.restore();
+    }
+    c.save(); c.translate(0, -150); c.rotate(-lean * 0.3); c.translate(0, 160);  // swings from above
+    const m = 0.5 + lean * 0.45;
+    [[78, 0.22], [66, 0.45], [52, 0.9]].forEach(([size, alpha]) => {
+      path(c, shape(m, size), true); c.fillStyle = rgb(lerp(a, b, m), alpha); c.fill();
+    });
+    c.restore();
+  },
+  sad(c, s, a, b) {  // slow rain, and lines that sag under their own weight
+    const sag = 26 + 34 * (1 - Math.exp(-s * 0.4));
+    for (let i = 0; i < 5; i++) {
+      path(c, across(x => -128 + i * 19 + (sag + i * 9) * cos(clamp01(Math.abs(x) / 152) * Math.PI / 2) ** 2));
+      c.lineWidth = 9 - i; c.strokeStyle = rgb(lerp(b, a, i / 4), 0.75 - i * 0.1); c.stroke();
+    }
+    for (let i = 0; i < 26; i++) {
+      const size = 0.5 + rand(i + 9) * 0.7, fall = (rand(i + 50) + s * 0.13 * size) % 1;
+      const x = -138 + (i + rand(i) * 0.7) * 10.6, y = -35 + fall * 200, w = 4.6 * size;
+      c.beginPath(); c.moveTo(x, y - 26 * size); c.quadraticCurveTo(x + w * 0.5, y - 6 * size, x + w, y);
+      c.arc(x, y, w, 0, Math.PI); c.quadraticCurveTo(x - w * 0.5, y - 6 * size, x, y - 26 * size);
+      c.fillStyle = rgb(lerp(a, WHITE, 0.25), smooth(fall * 5) * (0.4 + 0.5 * size)); c.fill();
+    }
+  },
+  lonely(c, s, a, b) {  // one small light in a wide, empty field
+    const pulse = 0.5 - 0.5 * cos(s * 2.1);
+    for (let i = 0; i < 9; i++) { const q = rand(i) * TAU, r = 100 + rand(i + 5) * 45; disc(c, cos(q) * r, sin(q) * r, 1.2, rgb(b, 0.22)); }
+    for (const lag of [0, 1.5]) { const f = ((s + lag) / 3) % 1; ring(c, 0, 0, 12 + f * 130, 1.5, rgb(lerp(b, a, f), 0.45 * (1 - f) ** 1.5)); }
+    glow(c, 0, 0, 58 + 22 * pulse, a, 0.55 + 0.3 * pulse); glow(c, 0, 0, 24 + 8 * pulse, b, 0.45 + 0.4 * pulse);
+    disc(c, 0, 0, 5.5 + 2 * pulse, rgb(b));
+  },
+  tired(c, s, a, b) {  // each breath is shallower and dimmer than the last
+    const left = Math.exp(-s * 0.3), breath = (0.5 - 0.5 * cos(s * 2.6)) * left;
+    c.save(); c.translate(0, 14 + 24 * (1 - left)); c.scale(1, 0.94 - 0.24 * (1 - left));
+    for (let i = 5; i >= 0; i--) disc(c, 0, 0, 24 + i * 11 + breath * (18 + i * 7), rgb(lerp(b, a, i / 4 > 1 ? 1 : i / 4), (0.62 - i * 0.085) * (0.45 + 0.55 * left)));
+    c.restore();
+  },
+  calm(c, s, a, b) {  // wide ribbons gliding on a slow sine
+    for (let i = 0; i < 5; i++) {
+      const mid = -72 + i * 36, y = x => mid + 27 * sin(x / 62 + s * 0.85 + i * 0.5), w = x => 15 + 8 * sin(x / 90 - s * 0.5 + i);
+      const g = c.createLinearGradient(-150, 0, 150, 0), col = lerp(a, b, i / 4);
+      g.addColorStop(0, rgb(col, 0.25)); g.addColorStop(0.5, rgb(lerp(col, WHITE, 0.15), 0.85)); g.addColorStop(1, rgb(col, 0.3));
+      path(c, [...across(x => y(x) - w(x)), ...across(x => y(x) + w(x)).reverse()], true); c.fillStyle = g; c.fill();
+      path(c, across(x => y(x) - w(x))); c.lineWidth = 1.8; c.strokeStyle = rgb(WHITE, 0.45); c.stroke();
+    }
+  },
+  rested(c, s, a, b) {  // morning light rises and settles on a level horizon
+    const y = 18 - 34 * smooth(s / 3) + 5 * sin(Math.max(0, s - 3) * 1.2);
+    glow(c, 0, y, 170, a, 0.75);
+    for (let i = 3; i > 0; i--) disc(c, 0, y, 46 + i * 17, rgb(a, 0.13));
+    disc(c, 0, y, 46, rgb(lerp(a, WHITE, 0.35)));
+    c.fillStyle = rgb(lerp(b, [44, 100, 150], 0.45)); c.fillRect(-188, 22, 376, 180);
+    c.lineCap = "round";
+    for (let i = 0; i < 7; i++) {
+      const w = 92 - i * 10 + 7 * sin(s * 1.1 + i * 0.9), at = 36 + i * 15;
+      path(c, [[-w, at], [w, at]]); c.lineWidth = 5; c.strokeStyle = rgb(a, 0.72 - i * 0.085); c.stroke();
+    }
+    path(c, [[-188, 22], [188, 22]]); c.lineWidth = 2.5; c.strokeStyle = rgb(WHITE, 0.75); c.stroke();
+  },
+  focused(c, s, a, b) {  // stray rings close in and lock onto one point
+    let locked = 0;
+    for (let i = 0; i < 5; i++) {
+      const on = smooth((s - 0.3 - (4 - i) * 0.45) / 1.9), q = i * 2.4, off = (1 - on) * 62;
+      if (on === 1) locked++;
+      ring(c, cos(q) * off, sin(q) * off, (22 + i * 24) * (1 + 0.45 * (1 - on)), 2 + 1.8 * on, rgb(lerp(b, a, on), 0.45 + 0.5 * on));
+    }
+    const done = smooth((s - 4) / 0.4);
+    if (done) {
+      const f = (s * 0.7) % 1; ring(c, 0, 0, 118 - 110 * f, 2, rgb(WHITE, 0.5 * f * done));
+      for (let i = 0; i < 4; i++) { const q = i * Math.PI / 2; path(c, [[cos(q) * 126, sin(q) * 126], [cos(q) * 142, sin(q) * 142]]); c.lineWidth = 3.5; c.strokeStyle = rgb(a, done); c.stroke(); }
+    }
+    glow(c, 0, 0, 22 + locked * 5, a, 0.6); disc(c, 0, 0, 6.5, rgb(lerp(a, WHITE, 0.7)));
+  },
+  hopeful(c, s, a, b) {  // the sun lifts over a curved edge
+    const up = smooth((s - 0.4) / 4.8), y = 82 - 88 * up;
+    glow(c, 0, y, 130 + 70 * up, b, 0.45 + 0.45 * up);
+    for (let i = 0; i < 15; i++) {
+      const q = Math.PI + (i + 0.5) / 15 * Math.PI, r = 60 + (62 + 10 * sin(s * 1.6 + i * 1.3)) * up, w = 0.045;
+      path(c, [[cos(q) * 52, y + sin(q) * 52], [cos(q - w) * r, y + sin(q - w) * r], [cos(q + w) * r, y + sin(q + w) * r]], true);
+      c.fillStyle = rgb(b, 0.6 * up); c.fill();
+    }
+    disc(c, 0, y, 42, rgb(lerp(b, WHITE, 0.35)));
+    const land = c.createLinearGradient(0, 38, 0, 150);
+    land.addColorStop(0, rgb(lerp(a, [120, 50, 70], 0.35))); land.addColorStop(1, rgb([70, 34, 62]));
+    disc(c, 0, 278, 240, land); ring(c, 0, 278, 240, 4, rgb(lerp(b, WHITE, 0.3), 0.4 + 0.6 * up));
+  },
+  confident(c, s, a, b) {  // a symmetrical form that grows steadily from its centre
+    const hex = r => Array.from({ length: 6 }, (_, i) => [sin(i / 6 * TAU) * r, -cos(i / 6 * TAU) * r]);
+    for (let i = 4; i >= 0; i--) {
+      const r = (24 + i * 24) * (1 + 0.1 * smooth(0.5 + 0.5 * sin(s * 3.4 - i * 0.55)));
+      path(c, hex(r), true); c.lineJoin = "miter";
+      c.fillStyle = rgb(i % 2 ? b : lerp(a, [150, 70, 20], i * 0.13)); c.fill();
+      c.lineWidth = 3; c.strokeStyle = rgb(lerp(a, WHITE, 0.45), 0.9 - i * 0.1); c.stroke();
+    }
+  },
+  happy(c, s, a, b) {  // springy hops, with ripples where each one lands
+    const floor = 62, spots = [-72, 0, 72, 0];
+    c.fillStyle = rgb(lerp(b, WHITE, 0.12), 0.55); c.beginPath(); c.ellipse(0, floor + 126, 210, 152, 0, 0, TAU); c.fill();
+    for (const [lag, size, high, col] of [[2.35, 11, 80, WHITE], [1.2, 16, 105, lerp(b, WHITE, 0.35)], [0, 27, 140, a]]) {
+      const hop = (s + 4) / 0.78 + lag, k = Math.floor(hop), f = hop - k;
+      const x0 = spots[k % 4], x = x0 + (spots[(k + 1) % 4] - x0) * f, y = floor - size - 4 * high * f * (1 - f);
+      for (const [d, alpha] of [[0, 0.8], [0.22, 0.5]]) {
+        const g = clamp01((f - d) / 0.75);
+        if (g > 0) { c.beginPath(); c.ellipse(x0, floor + 4, size + g * 46, (size + g * 46) * 0.28, 0, 0, TAU); c.lineWidth = 3; c.strokeStyle = rgb(lerp(col, WHITE, 0.3), alpha * (1 - g)); c.stroke(); }
+      }
+      const squash = 0.28 * Math.max(0, 1 - Math.min(f, 1 - f) * 9);
+      c.beginPath(); c.ellipse(x, y + size * squash, size * (1 + squash), size * (1 - squash), 0, 0, TAU); c.fillStyle = rgb(col); c.fill();
+      disc(c, x - size * 0.32, y - size * 0.32 + size * squash, size * 0.22, rgb(WHITE, 0.65));
+    }
+  },
+  excited(c, s, a, b) {  // rays fanning outward in rhythmic waves
+    glow(c, 0, 0, 150, b, 0.55);
+    c.lineCap = "round";
+    for (let w = 0; w < 4; w++) {
+      const f = (s * 0.85 + w / 4) % 1, out = 1 - (1 - f) ** 1.7;
+      for (let i = 0; i < 24; i++) {
+        const q = (i + (w % 2) / 2) / 24 * TAU + s * 0.18, r0 = 24 + out * 122, r1 = r0 + (i % 2 ? 16 : 34) * (0.4 + f);
+        path(c, [[cos(q) * r0, sin(q) * r0], [cos(q) * r1, sin(q) * r1]]);
+        c.lineWidth = 2 + 5 * f; c.strokeStyle = rgb(lerp(i % 2 ? b : a, WHITE, 0.25 * (1 - f)), smooth(f * 5) * (1 - f * 0.45)); c.stroke();
+      }
+    }
+    const beat = 0.5 + 0.5 * cos(s * 0.85 * 4 * TAU / 2);
+    disc(c, 0, 0, 23 + 6 * beat, rgb(a)); disc(c, 0, 0, 13 + 4 * beat, rgb([255, 240, 205]));
+  },
+};
+const paletteOf = name => PALETTE[name] || PALETTE.calm;  // a new feeling still shows something
+
 let orbFrame;
-// A face drawn from the three mood numbers: valence shapes the mouth and brows,
-// energy opens the eyes, warmth adds rosy cheeks.
-function drawFace(c, [v, e, w], cx, cy, R) {
-  const ink = "rgba(22,20,32,.88)";
-  if (w * v > 0.15) {
-    c.fillStyle = `rgba(255,110,120,${0.55 * w * v})`;
-    for (const s of [-1, 1]) { c.beginPath(); c.ellipse(cx + s * R * 0.5, cy + R * 0.2, R * 0.14, R * 0.08, 0, 0, 7); c.fill(); }
+const LABEL = 150;  // radius of the record's centre, where the scenes play
+const layer = document.createElement("canvas").getContext("2d");
+layer.canvas.width = layer.canvas.height = LABEL * 2;
+// x is how far the shift has got (0 = from, 1 = to), t the seconds into this run.
+function drawFeelings(c, from, to, colours, x, t, fade) {
+  const [a, b, back] = colours;
+  c.save(); c.beginPath(); c.arc(0, 0, LABEL, 0, TAU); c.clip();
+  const g = c.createRadialGradient(0, -30, 10, 0, 0, LABEL);
+  g.addColorStop(0, rgb(lerp(back, a, 0.22))); g.addColorStop(1, rgb(back));
+  c.fillStyle = g; c.fillRect(-LABEL, -LABEL, LABEL * 2, LABEL * 2);
+  // The first feeling opens outward and dissolves while the second grows in.
+  for (const [name, s, alpha, size] of [
+    [from, t, 1 - smooth(x / 0.7), 1 + 0.35 * x],
+    [to, t - 1.5, smooth((x - 0.3) / 0.7), 0.7 + 0.3 * x]]) {
+    if (alpha * fade <= 0.004) continue;
+    // Draw each scene whole, then fade it, so its shapes don't show through each other.
+    layer.clearRect(0, 0, LABEL * 2, LABEL * 2);
+    layer.save(); layer.translate(LABEL, LABEL); layer.scale(size, size);
+    (SCENES[name] || SCENES.calm)(layer, Math.max(0, s), a, b);
+    layer.restore();
+    c.globalAlpha = alpha * fade; c.drawImage(layer.canvas, -LABEL, -LABEL);
   }
-  c.fillStyle = ink; c.strokeStyle = ink; c.lineCap = "round"; c.lineWidth = R * 0.07;
-  const open = 0.22 + 0.78 * e;  // sleepy slits when low, wide when restless
-  for (const s of [-1, 1]) { c.beginPath(); c.ellipse(cx + s * R * 0.33, cy - R * 0.1, R * 0.09, R * 0.11 * open, 0, 0, 7); c.fill(); }
-  const tilt = (0.5 - v) * (1 - 2 * e) * 0.6;  // inner ends up when sad, down when tense
-  for (const s of [-1, 1]) { c.beginPath(); c.moveTo(cx + s * R * 0.5, cy - R * 0.36); c.lineTo(cx + s * R * 0.17, cy - R * 0.36 - tilt * R); c.stroke(); }
-  const curve = (v - 0.5) * 2;   // frown .. smile
-  const y = cy + R * 0.4 - curve * R * 0.1;
-  c.beginPath(); c.moveTo(cx - R * 0.3, y);
-  c.quadraticCurveTo(cx, y + curve * R * 0.34, cx + R * 0.3, y); c.stroke();
+  c.restore();
 }
 
 function startOrb(from, to) {
   const c = $("orb").getContext("2d"), t0 = performance.now();
-  document.body.style.setProperty("--a", rgb(moodColor(MOODS[from])));
-  document.body.style.setProperty("--b", rgb(moodColor(MOODS[to])));
+  document.body.style.setProperty("--a", rgb(paletteOf(from)[0]));
+  document.body.style.setProperty("--b", rgb(paletteOf(to)[0]));
   $("loading-label").textContent = `Composing a song that moves from ${from} to ${to}.`;
+  const pace = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0.3 : 1;  // calmer movement on request
   let angle = 0, last = t0;
   const draw = now => {
-    const elapsed = (now - t0) / 1000, p = Math.min(1, (elapsed % 8) / 7);
-    const [m] = blend(MOODS[from], MOODS[to], p), [v, e, w] = m;
-    angle += (now - last) / 1000 * Math.PI * (0.5 + 2.5 * e); last = now;  // faster when busy
-    const col = moodColor(m);
+    const elapsed = (now - t0) / 1000, t = elapsed % 8, p = Math.min(1, t / 7);
+    const [[, e, w], x] = blend(MOODS[from], MOODS[to], p);
+    const restart = smooth((t - 7.5) / 0.5);  // ease back to the start before the next run
+    const colours = paletteOf(from).map((col, i) => lerp(col, paletteOf(to)[i], x * (1 - restart)));
+    angle += (now - last) / 1000 * Math.PI * (0.5 + 2.5 * e) * pace; last = now;  // faster when busy
+    const col = colours[0];
     c.clearRect(0, 0, 560, 560);
     const halo = c.createRadialGradient(280, 280, 200, 280, 280, 280);
     halo.addColorStop(0, rgb(col, 0.12 + 0.35 * w)); halo.addColorStop(1, rgb(col, 0));
@@ -258,7 +508,7 @@ function startOrb(from, to) {
     c.save(); c.translate(280, 280);
     c.beginPath(); c.arc(0, 0, 236, 0, 7); c.fillStyle = "#121318"; c.fill();
     c.lineWidth = 1;
-    for (let r = 108; r < 232; r += 5) {
+    for (let r = LABEL + 8; r < 232; r += 5) {
       c.beginPath(); c.arc(0, 0, r, 0, 7);
       c.strokeStyle = `rgba(255,255,255,${r % 15 < 5 ? 0.07 : 0.035})`; c.stroke();
     }
@@ -266,17 +516,17 @@ function startOrb(from, to) {
     if (c.createConicGradient) {
       const g = c.createConicGradient(0, 0, 0);
       for (const [at, a] of [[0, 0], [0.08, 0.3], [0.16, 0], [0.5, 0], [0.58, 0.3], [0.66, 0], [1, 0]]) g.addColorStop(at, rgb(col, a));
-      c.fillStyle = g; c.beginPath(); c.arc(0, 0, 234, 0, 7); c.arc(0, 0, 104, 0, 7, true); c.fill();
+      c.fillStyle = g; c.beginPath(); c.arc(0, 0, 234, 0, 7); c.arc(0, 0, LABEL + 4, 0, 7, true); c.fill();
     }
     c.restore();
-    const lab = c.createRadialGradient(262, 262, 10, 280, 280, 100);  // label stays upright so the face reads
-    lab.addColorStop(0, rgb(lerp(col, [255, 255, 255], 0.45))); lab.addColorStop(1, rgb(col));
-    c.beginPath(); c.arc(280, 280, 100, 0, 7); c.fillStyle = lab; c.fill();
-    drawFace(c, m, 280 + Math.sin(now / 25) * 2.5 * e * (1 - v), 284, 100);  // restless feelings tremble
+    c.save(); c.translate(280, 280);  // the centre stays upright while the record turns
+    drawFeelings(c, from, to, colours, x, t * pace, smooth(t / 0.4) * (1 - restart));
+    ring(c, 0, 0, LABEL, 3, rgb(lerp(col, WHITE, 0.3), 0.55));
+    c.restore();
     c.strokeStyle = "#8a8d96"; c.lineWidth = 7; c.lineCap = "round";  // tonearm
-    c.beginPath(); c.moveTo(520, 48); c.lineTo(502, 120); c.lineTo(398, 328); c.stroke();
+    c.beginPath(); c.moveTo(520, 48); c.lineTo(512, 130); c.lineTo(446, 348); c.stroke();
     c.fillStyle = "#b9bcc4"; c.beginPath(); c.arc(520, 48, 16, 0, 7); c.fill();
-    c.save(); c.translate(398, 328); c.rotate(0.46); c.fillRect(-10, -4, 20, 26); c.restore();
+    c.save(); c.translate(446, 348); c.rotate(0.29); c.fillRect(-10, -4, 20, 26); c.restore();
     $("dot").style.left = p * 100 + "%";
     orbFrame = requestAnimationFrame(draw);
   };
@@ -284,20 +534,187 @@ function startOrb(from, to) {
 }
 const stopOrb = () => cancelAnimationFrame(orbFrame);
 
+// ---------- Disc cover: both feelings as one landscape ----------
+// The first feeling is always the land or sea in front, and the second is always
+// the light rising behind it, so any pair makes one believable picture. The light
+// is centred on the disc's hole. Same radius-150 circle as the scenes above.
+const HORIZON = 40;
+const LIGHTS = {  // behind the horizon; a and b are the second feeling's colours
+  calm(c, a, b) {  // a pale moon with ribbons of light across the sky
+    for (let i = 0; i < 4; i++) {
+      const y = x => -112 + i * 31 + 17 * sin(x / 58 + i * 0.55), w = x => 9 + 5 * sin(x / 80 + i);
+      path(c, [...across(x => y(x) - w(x)), ...across(x => y(x) + w(x)).reverse()], true);
+      c.fillStyle = rgb(lerp(a, b, i / 3), 0.55); c.fill();
+    }
+    glow(c, 0, 0, 110, a, 0.6); disc(c, 0, 0, 50, rgb(lerp(a, WHITE, 0.7)));
+  },
+  rested(c, a) {
+    glow(c, 0, 0, 160, a, 0.7);
+    for (const r of [104, 84, 66]) disc(c, 0, 0, r, rgb(a, 0.2));
+    disc(c, 0, 0, 50, rgb(lerp(a, WHITE, 0.3)));
+  },
+  focused(c, a) {
+    glow(c, 0, 0, 140, a, 0.45);
+    [58, 80, 102, 124].forEach((r, i) => ring(c, 0, 0, r, 4 - i * 0.5, rgb(a, 0.95 - i * 0.17)));
+    disc(c, 0, 0, 38, rgb(lerp(a, WHITE, 0.55)));
+  },
+  hopeful(c, a, b) {
+    glow(c, 0, 0, 170, b, 0.75);
+    for (let i = 0; i < 24; i++) {
+      const q = i / 24 * TAU, r = i % 2 ? 104 : 128, P = (t, l) => [cos(t) * l, sin(t) * l];
+      path(c, [P(q, 56), P(q - 0.05, r), P(q + 0.05, r)], true); c.fillStyle = rgb(lerp(b, WHITE, 0.2), 0.6); c.fill();
+    }
+    disc(c, 0, 0, 50, rgb(lerp(b, WHITE, 0.4)));
+  },
+  confident(c, a, b) {
+    glow(c, 0, 0, 160, a, 0.4);
+    [132, 110, 88].forEach((r, i) => {  // a firm sun inside clean, even halos
+      path(c, Array.from({ length: 6 }, (_, k) => [sin(k / 6 * TAU) * r, -cos(k / 6 * TAU) * r]), true);
+      c.fillStyle = rgb(lerp(b, a, 0.12 + i * 0.2), 0.5); c.fill();
+      c.lineWidth = 3; c.strokeStyle = rgb(lerp(a, WHITE, 0.2), 0.55 + i * 0.2); c.stroke();
+    });
+    disc(c, 0, 0, 50, rgb(lerp(a, WHITE, 0.2)));
+  },
+  happy(c, a, b) {  // a round sun, springy arcs and balls hopping over them
+    glow(c, 0, 0, 150, a, 0.5);
+    [[106, lerp(b, WHITE, 0.15)], [90, lerp(a, WHITE, 0.55)], [74, a]].forEach(([r, col]) => ring(c, 0, 0, r, 9, rgb(col, 0.85)));
+    disc(c, 0, 0, 50, rgb(lerp(a, WHITE, 0.15)));
+    for (const [q, r, size, col] of [[-2.35, 129, 8, WHITE], [-1.75, 133, 11, a], [-1.05, 130, 9, lerp(b, WHITE, 0.4)]]) disc(c, cos(q) * r, sin(q) * r, size, rgb(col));
+  },
+  excited(c, a, b) {
+    glow(c, 0, 0, 160, a, 0.6); c.lineCap = "round";
+    for (let w = 0; w < 3; w++) for (let i = 0; i < 28; i++) {
+      const q = (i + (w % 2) / 2) / 28 * TAU, r0 = 60 + w * 30, r1 = r0 + (i % 2 ? 10 : 20);
+      path(c, [[cos(q) * r0, sin(q) * r0], [cos(q) * r1, sin(q) * r1]]);
+      c.lineWidth = 3 + w; c.strokeStyle = rgb(lerp(i % 2 ? b : a, WHITE, 0.3 - w * 0.1)); c.stroke();
+    }
+    disc(c, 0, 0, 48, rgb(lerp(a, WHITE, 0.2)));
+  },
+};
+// In front. a and b are the first feeling's colours and k its dark tone, all lightly
+// tinted by the light; lit is a stroke that is brightest under the light.
+const land = (c, top, fill) => { path(c, [...top, [188, 200], [-188, 200]], true); c.fillStyle = fill; c.fill(); };
+const edge = (c, top, lit, width = 2.5) => { path(c, top); c.lineWidth = width; c.strokeStyle = lit; c.stroke(); };
+function shine(c, col, y0 = HORIZON + 12, rows = 7) {  // the light's reflection on water
+  c.lineCap = "round";
+  for (let i = 0; i < rows; i++) {
+    const w = 46 - i * 4 + 9 * sin(i * 2.3), x = 5 * sin(i * 1.7);
+    path(c, [[x - w, y0 + i * 14], [x + w, y0 + i * 14]]); c.lineWidth = 3.5; c.strokeStyle = rgb(col, 0.6 - i * 0.055); c.stroke();
+  }
+}
+const GROUNDS = {
+  overwhelmed(c, a, b, k, lit) {  // a heavy sea
+    for (let i = 0; i < 5; i++) {
+      const top = across(x => HORIZON + 14 + i * 24 - 25 * (1 - Math.abs(sin(x / (40 + i * 6) + i * 1.9 + 0.8))) ** 1.4);
+      land(c, top, rgb(lerp(lerp(a, b, (i % 3) / 2), k, 0.12 + i * 0.14))); edge(c, top, lit, 3);
+    }
+  },
+  anxious(c, a, b, k, lit) {  // restless reeds at the water's edge
+    land(c, across(() => HORIZON + 8), rgb(lerp(k, a, 0.12))); shine(c, lerp(a, WHITE, 0.4), HORIZON + 24, 3);
+    c.lineCap = "round";
+    for (let row = 0; row < 2; row++) {
+      const base = row ? 152 : HORIZON + 12;
+      for (let i = 0; i < 96; i++) {
+        const x = -154 + (i + rand(i + row * 200)) * 3.25, side = Math.abs(x) / 150, lean = (rand(i + 300) - 0.5) * 9;
+        const h = (row ? 34 : 9) + rand(i + 100 + row * 50) * (row ? 34 : 15) + side ** 2 * (row ? 40 : 26);
+        path(c, [[x, base], [x + lean, base - h]]); c.lineWidth = row ? 2.8 : 2;
+        c.strokeStyle = rgb(i % 5 ? lerp(a, k, row ? 0.25 : 0.5) : b, 0.95); c.stroke();
+      }
+    }
+  },
+  angry(c, a, b, k, lit) {  // broken crags, open in the middle
+    land(c, across(() => HORIZON + 14), rgb(lerp(a, k, 0.55)));
+    for (let row = 0; row < 3; row++) for (let i = 0; i < 9; i++) {
+      const id = i + row * 30, x = -168 + i * 42 + (row % 2) * 21, w = 34 + rand(id) * 16, base = HORIZON + 34 + row * 38;
+      const peak = base - 34 - rand(id + 7) * 22 - (row ? 0 : 74 * (Math.abs(x) / 150) ** 2), tip = x + (rand(id + 3) - 0.5) * 22;
+      const warm = lerp(i % 2 ? a : b, k, row * 0.2);
+      path(c, [[x - w, base + 50], [x - w, base], [tip, peak], [x + w, base], [x + w, base + 50]], true); c.fillStyle = rgb(lerp(warm, k, 0.55)); c.fill();
+      const s = x < 0 ? 1 : -1;  // the face turned to the light
+      path(c, [[tip, peak], [x + s * w, base], [x + s * w, base + 50], [x + s * 4, base + 50], [tip - s * 5, base - 12]], true); c.fillStyle = rgb(warm); c.fill();
+    }
+  },
+  scattered(c, a, b, k, lit) {  // sparks drifting up from dusky hills
+    [0, 1, 2].forEach(i => {
+      const top = across(x => HORIZON + 12 + i * 32 + (14 - i * 2) * sin(x / (46 + i * 9) + i * 2.2));
+      land(c, top, rgb(lerp(lerp(b, a, i * 0.25), k, 0.3 + i * 0.22))); edge(c, top, lit);
+    });
+    for (let i = 0; i < 46; i++) {
+      const x = -140 + rand(i) * 280, y = 135 - rand(i + 60) * 235, r = 1.6 + rand(i + 120) * 3.4;
+      if (Math.hypot(x, y) < 56) continue;  // keep the light clear
+      const col = lerp(i % 2 ? a : b, WHITE, 0.4); glow(c, x, y, r * 3.6, col, 0.55); disc(c, x, y, r, rgb(col));
+    }
+  },
+  unsure(c, a, b, k, lit) {  // banks of mist with no fixed outline
+    for (let i = 0; i < 4; i++) {
+      const top = across(x => HORIZON + 14 + i * 27 - 13 * Math.abs(sin(x / (36 + i * 7) + i * 1.3)) - 7 * sin(x / 71 + i * 2));
+      const g = c.createLinearGradient(0, HORIZON + i * 27 - 8, 0, HORIZON + 70 + i * 27), col = lerp(a, b, i / 3);
+      g.addColorStop(0, rgb(lerp(col, WHITE, 0.18))); g.addColorStop(1, rgb(lerp(col, k, 0.55)));
+      land(c, top, g); edge(c, top, lit, 2);
+    }
+  },
+  sad(c, a, b, k, lit) {  // rain clearing over a still lake
+    land(c, across(() => HORIZON), rgb(lerp(b, k, 0.35)));
+    shine(c, lerp(a, WHITE, 0.55)); edge(c, across(() => HORIZON), lit);
+    for (const [x, y, r] of [[-92, 72, 17], [84, 92, 21], [-50, 122, 19], [104, 62, 10]]) for (const m of [1, 0.5]) {
+      c.beginPath(); c.ellipse(x, y, r * m, r * 0.3 * m, 0, 0, TAU); c.lineWidth = 2; c.strokeStyle = rgb(lerp(a, WHITE, 0.35), 0.75); c.stroke();
+    }
+    c.lineCap = "round";
+    for (let i = 0; i < 44; i++) {
+      const x = (i % 2 ? 1 : -1) * (58 + rand(i) * 92), y = -84 + rand(i + 50) * 112, l = 9 + rand(i + 90) * 11;
+      path(c, [[x, y], [x - l * 0.18, y + l]]); c.lineWidth = 2.4; c.strokeStyle = rgb(lerp(a, WHITE, 0.45), 0.8); c.stroke();
+    }
+    for (const s of [-1, 1]) for (const [x, y, r] of [[146, -104, 40], [108, -112, 32], [76, -124, 25], [48, -138, 20]]) disc(c, s * x, y, r, rgb(lerp(b, k, 0.15)));
+  },
+  lonely(c, a, b, k, lit) {  // a wide, empty shore with one distant lighthouse
+    for (let i = 0; i < 22; i++) { const q = -Math.PI * rand(i), r = 112 + rand(i + 30) * 34; disc(c, cos(q) * r, sin(q) * r, 1.4, rgb(b, 0.8)); }
+    land(c, across(() => HORIZON), rgb(lerp(a, k, 0.45))); shine(c, b); edge(c, across(() => HORIZON), lit);
+    const hill = across(x => HORIZON + 5 - 13 * Math.exp(-(((x - 100) / 30) ** 2)));
+    path(c, [...hill.filter(([x]) => x > 30), [188, HORIZON + 5], [30, HORIZON + 5]], true); c.fillStyle = rgb(k); c.fill();
+    glow(c, 100, -8, 26, b, 0.9);
+    path(c, [[94, 30], [96.5, -4], [103.5, -4], [106, 30]], true); c.fillStyle = rgb(k); c.fill();
+    c.fillRect(94.5, -5, 11, 3); path(c, [[95, -12], [100, -18], [105, -12]], true); c.fill();
+    disc(c, 100, -8.5, 3.6, rgb(lerp(b, [255, 236, 170], 0.5)));
+  },
+  tired(c, a, b, k, lit) {  // long, low dunes
+    [[0, 0.4, 66], [1, 2.6, 84], [2, 4.4, 74], [3, 0.9, 96]].forEach(([i, shift, wide]) => {
+      const top = across(x => HORIZON + 8 + i * 27 + (15 - i) * sin(x / wide + shift));
+      const g = c.createLinearGradient(-150, 0, 150, 60), col = lerp(b, a, 0.25 + i * 0.25);
+      g.addColorStop(0, rgb(lerp(col, k, 0.12 + i * 0.08))); g.addColorStop(1, rgb(lerp(col, k, 0.4 + i * 0.08)));
+      land(c, top, g); edge(c, top, lit, 2);
+    });
+  },
+};
+
+function coverArt(from, to) {  // returns an image URL for the disc
+  const size = 600, c = document.createElement("canvas").getContext("2d");
+  c.canvas.width = c.canvas.height = size;
+  const [a, b, k] = paletteOf(from), [la, lb, lk] = paletteOf(to), tint = col => lerp(col, la, 0.1);
+  c.translate(size / 2, size / 2); c.scale(size / 300, size / 300);
+  const sky = c.createLinearGradient(0, -150, 0, HORIZON + 10);
+  sky.addColorStop(0, rgb(lerp(lk, k, 0.4))); sky.addColorStop(0.55, rgb(lk)); sky.addColorStop(1, rgb(lerp(lk, la, 0.45)));
+  c.fillStyle = sky; c.fillRect(-150, -150, 300, 300);
+  (LIGHTS[to] || LIGHTS.calm)(c, la, lb);
+  const lit = c.createLinearGradient(-150, 0, 150, 0), bright = lerp(la, WHITE, 0.45);
+  for (const [at, alpha] of [[0, 0.1], [0.5, 1], [1, 0.1]]) lit.addColorStop(at, rgb(bright, alpha));
+  (GROUNDS[from] || GROUNDS.overwhelmed)(c, tint(a), tint(b), tint(k), lit);
+  return `url(${c.canvas.toDataURL()})`;
+}
+
 // ---------- Disc going into the recorder ----------
 function showPlayer(from, to) {
   stopPlayback(); pos = 0;
   const disc = $("disc"), rec = $("recorder");
   disc.className = "disc face"; rec.classList.remove("loaded", "playing");
   $("play").disabled = $("stop").disabled = true;
-  $("disc-label").textContent = `${from} → ${to}`;
+  disc.setAttribute("aria-label", `Disc cover: ${from} to ${to}`);
+  document.body.style.setProperty("--cover", coverArt(from, to));
   $("lcd-title").textContent = `${from} → ${to}`;
   show("player");
   selStart = 0; selEnd = buffer.duration; peaks = null;
   drawWave(); updateTime();
   requestAnimationFrame(() => requestAnimationFrame(() => disc.classList.add("in")));
-  setTimeout(() => disc.classList.add("inserted"), 900);
-  setTimeout(() => { rec.classList.add("loaded"); $("play").disabled = $("stop").disabled = false; }, 2700);
+  setTimeout(() => disc.classList.add("inserted"), 2400)  // time to see the cover;
+  setTimeout(() => { rec.classList.add("loaded"); $("play").disabled = $("stop").disabled = false; }, 4200);
 }
 
 // ---------- Playback ----------
