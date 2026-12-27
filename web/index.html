@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PHEEL (beta)</title>
-<link rel="icon" type="image/png" href="/icon-64.png">
-<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="icon" type="image/png" href="icon-64.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
-  :root { --hero:url(/hero-dusk.svg); --bg:#0f1117; --panel:#181b23; --line:#2a2e38; --text:#e8e6e3; --muted:#9a9ca3; --accent:#f2b45e; --a:#4a4f8c; --b:#f2b45e; }
+  :root { --hero:url(hero-dusk.svg); --bg:#0f1117; --panel:#181b23; --line:#2a2e38; --text:#e8e6e3; --muted:#9a9ca3; --accent:#f2b45e; --a:#4a4f8c; --b:#f2b45e; }
   * { box-sizing: border-box; }
   body { margin:0; min-height:100vh; color:var(--text); font:16px/1.5 system-ui, sans-serif;
     background-color:var(--bg);
@@ -86,7 +86,7 @@
 </head>
 <body>
 <main>
-  <header><img class="logo" src="/icon-192.png" alt="" width="84" height="84"><h1>PHEEL</h1><p>Hear the way from here to there.</p></header>
+  <header><img class="logo" src="icon-192.png" alt="" width="84" height="84"><h1>PHEEL</h1><p>Hear the way from here to there.</p></header>
 
   <section id="form-view">
     <form id="form">
@@ -111,7 +111,7 @@
       </fieldset>
       <p class="error" id="error" role="alert"></p>
       <button class="primary" type="submit">Make my song</button>
-      <p class="note">Beta test. Your answers are saved without your name, only to improve this test.</p>
+      <p class="note" id="privacy">Beta test. Your answers are saved without your name, only to improve this test.</p>
     </form>
   </section>
 
@@ -159,14 +159,19 @@ const $ = id => document.getElementById(id);
 function setScene() {
   const h = new Date().getHours();
   const phase = h >= 7 && h < 17 ? "day" : h >= 19 || h < 5 ? "night" : "dusk";
-  document.documentElement.style.setProperty("--hero", `url(/hero-${phase}.svg)`);
+  document.documentElement.style.setProperty("--hero", `url(hero-${phase}.svg)`);
 }
 setScene(); setInterval(setScene, 10 * 60 * 1000);
-let MOODS = {}, ctx, buffer, songName = "";
+let MOODS = {}, ctx, buffer, songName = "", inBrowser = 0;  // inBrowser: song seconds when there is no server
 
 // ---------- Form ----------
-fetch("/api/options").then(r => r.json()).then(({ moods, choices, from, to }) => {
+fetch("api/options").then(r => r.json()).then(({ moods, choices, from, to, browser, seconds }) => {
   MOODS = moods;
+  if (browser) {  // the published site: see build_site.py
+    inBrowser = seconds;
+    $("privacy").textContent = "Beta test. Your song is made on your own device. Your answers aren't sent or saved.";
+    $("form").addEventListener("focusin", startWorker, { once: true });  // load the music maker while they choose
+  }
   const fill = (name, items) => {
     const sel = document.querySelector(`select[name=${name}]`);
     sel.innerHTML = `<option value="">Choose…</option>` +
@@ -181,6 +186,25 @@ function show(view) {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+let worker;
+function startWorker() { worker = worker || new Worker("generator.js", { type: "module" }); }
+async function makeSong(data) {  // returns the WAV file as a blob
+  if (!inBrowser) {
+    const res = await fetch("api/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error);
+    return (await fetch(json.song)).blob();
+  }
+  startWorker();
+  try {
+    return await new Promise((done, fail) => {
+      worker.onmessage = ({ data: { wav, error } }) => error ? fail(new Error(error)) : done(new Blob([wav], { type: "audio/wav" }));
+      worker.onerror = () => fail(new Error("The music maker couldn't load. Please check your connection and try again."));
+      worker.postMessage({ ...data, seconds: inBrowser });
+    });
+  } finally { worker.terminate(); worker = null; }  // it holds several hundred MB
+}
+
 $("form").addEventListener("submit", async e => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target));
@@ -190,14 +214,13 @@ $("form").addEventListener("submit", async e => {
   show("loading");
   startOrb(data.from, data.to);
   try {
-    const [res] = await Promise.all([
-      fetch("/api/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) }),
+    const [song] = await Promise.all([
+      makeSong(data),
       sleep(7500),  // let the loading animation finish one full journey
     ]);
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error);
-    buffer = await ctx.decodeAudioData(await (await fetch(json.song)).arrayBuffer());
-    $("save-all").href = json.song;
+    buffer = await ctx.decodeAudioData(await song.arrayBuffer());
+    URL.revokeObjectURL($("save-all").href);
+    $("save-all").href = URL.createObjectURL(song);
     songName = `pheel-${data.from}-to-${data.to}`;
     $("save-all").download = songName + ".wav";
     stopOrb();

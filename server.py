@@ -34,6 +34,11 @@ POSITIVE = [k for k, m in bm.MOODS.items() if m.valence > 0.5]
 generate_lock = threading.Lock()  # one song at a time; rendering is CPU-heavy
 
 
+def options():  # also used by build_site.py
+    moods = {k: list(asdict(m).values()) for k, m in bm.MOODS.items()}
+    return {"moods": moods, "choices": CHOICES, "from": NEGATIVE, "to": POSITIVE}
+
+
 def generate(form):
     for field, options in CHOICES.items():
         if form.get(field) not in options:
@@ -79,9 +84,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/options":
-            moods = {k: list(asdict(m).values()) for k, m in bm.MOODS.items()}
-            return self.send_json({"moods": moods, "choices": CHOICES,
-                                   "from": NEGATIVE, "to": POSITIVE})
+            return self.send_json(options())
         super().do_GET()
 
     def do_POST(self):

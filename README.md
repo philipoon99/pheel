@@ -30,6 +30,10 @@ Open http://localhost:8000, pick your answers and press the button. A three-minu
 
 The server only accepts connections from your own computer. The answers you pick and the songs you make are saved locally in `output/web/`, which git ignores.
 
+### Published version
+
+`python build_site.py` writes a version to `site/` that needs no server: each visitor's browser makes the song itself, using [Pyodide](https://pyodide.org). In this version answers are not sent or saved. Pushing to `main` publishes it with GitHub Pages.
+
 ### Command line
 
 ```
@@ -71,6 +75,7 @@ It knows these feelings, plus common synonyms: overwhelmed, anxious, angry, scat
 |---|---|
 | `between_music.py` | Music generator and command line |
 | `server.py` | Local web server for the beta page |
+| `build_site.py` | Builds the serverless version for publishing |
 | `web/` | The page, icons and background scenes |
 | `make_hero_variants.py` | Rebuilds the day and night backgrounds from `web/hero-dusk.svg` |
 
